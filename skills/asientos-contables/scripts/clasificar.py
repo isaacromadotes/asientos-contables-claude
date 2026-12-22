@@ -2,13 +2,13 @@
 import json
 import re
 from collections import defaultdict
+from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
 
 from comun import CERO, Asiento, Aviso, euros, nif_valido, norm, redondea, solo_alnum, tokens
 
 REGLAS = json.loads((Path(__file__).parent / "reglas_clasificacion.json").read_text("utf-8"))
-MESES_ANIO = 12
 
 
 class Clasificador:
@@ -52,7 +52,8 @@ class Clasificador:
 
     # --- facturas ---
     def factura(self, f):
-        a = Asiento(f.fecha, f"Fra. {f.numero} {f.tercero}", f.numero, f.hash, origen=f.fichero)
+        divisa = f" ({euros(f.total_divisa)} {f.moneda} a {f.tasa})" if f.tasa else ""
+        a = Asiento(f.fecha, f"Fra. {f.numero} {f.tercero}{divisa}", f.numero, f.hash, origen=f.fichero)
         n_dudas = len(self.dudas)
         if f.escaneada:
             self.avisa("ESCANEADO", f, f"documento escaneado; comprobar importes (base {euros(f.base)}, total {euros(f.total)}).")
@@ -124,15 +125,17 @@ class Clasificador:
                 a.linea(self.cuenta(f, ("174", "524"), "arrendamiento", "leasing"), gasto)
                 self.avisa("LEASING", f, "la factura no desglosa principal e intereses; pedir cuadro de amortización.", True)
         else:
-            cta = self.cuenta_gasto(f)
+            capital = re.search(r"ampliacion (de )?capital", f.texto)
+            cta = self.cuenta(f, "113", "voluntaria") if capital else self.cuenta_gasto(f)
             periodificado = self.periodifica(f, gasto) if cta.startswith("6") else CERO
             a.linea(cta, gasto - periodificado)
             a.linea(self.cuenta(f, "480", "anticipad") if periodificado else cta, periodificado)
             if f.suplidos:
                 a.linea(cta, f.suplidos)
                 self.avisa("SUPLIDOS", f, f"{euros(f.suplidos)} de suplidos, sin IVA ni retención. Se necesita el justificante a nombre de la empresa.")
-            if re.search(r"ampliacion (de )?capital", f.texto):
-                self.avisa("GASTO_AMPLIACION_CAPITAL", f, "los gastos de ampliación de capital van contra reservas, no a resultados. Validar con el asesor.")
+            if capital:
+                self.avisa("GASTO_AMPLIACION_CAPITAL", f, f"{euros(gasto + f.suplidos)} de gastos de ampliación de capital van contra reservas ({cta}), "
+                           "no a resultados. Falta registrar su efecto fiscal en el Impuesto sobre Sociedades.")
 
         for pct, _, c in ivas:
             a.linea(self.cuenta_iva(f, pct), c)
@@ -153,12 +156,16 @@ class Clasificador:
         """Parte del gasto anual que corresponde a meses posteriores al cierre."""
         if not re.search(r"\banual\b", norm(f.concepto)) or re.search(r"prorrat|cuota|mensual", norm(f.concepto)):
             return CERO
-        meses = (self.cierre.year - f.fecha.year) * 12 + self.cierre.month - f.fecha.month + 1
-        if meses >= MESES_ANIO:
+        try:
+            fin = f.fecha.replace(year=f.fecha.year + 1)
+        except ValueError:  # 29 de febrero
+            fin = f.fecha.replace(year=f.fecha.year + 1, month=3, day=1)
+        total, dias = (fin - f.fecha).days, max((self.cierre - f.fecha).days + 1, 0)
+        if dias >= total:
             return CERO
-        propio = redondea(gasto * max(meses, 0) / MESES_ANIO)
-        self.avisa("PERIODIFICACION", f, f"gasto anual repartido en {MESES_ANIO} meses: {euros(propio)} al período ({meses} mes/es) y "
-                   f"{euros(gasto - propio)} anticipado. ¿Confirmas la cobertura?", True)
+        propio = redondea(gasto * dias / total)
+        self.avisa("PERIODIFICACION", f, f"gasto anual repartido por días: {euros(propio)} al período ({dias} de {total} días) y "
+                   f"{euros(gasto - propio)} anticipado. ¿La cobertura va del {f.fecha:%d/%m/%Y} al {fin - timedelta(days=1):%d/%m/%Y}?", True)
         return gasto - propio
 
     def ingreso(self, f, a):

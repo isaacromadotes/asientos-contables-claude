@@ -13,6 +13,7 @@ import leer_facturas
 from clasificar import Clasificador
 from comun import CERO, Aviso, Plan, euros, fecha, norm
 from duplicados import Registro, filtra_facturas
+from divisas import Cambios
 from generar_diario import comprobar, escribir_diario, escribir_trazabilidad
 from generar_log import escribir_log
 from validar_inputs import localizar, validar
@@ -43,9 +44,11 @@ def procesar(datos, salida, cierre=None):
 
     clas = Clasificador(plan, avisos, cierre)
     clas.revisa_nif(facturas)
+    cambios = Cambios(datos / "tipos_cambio.csv")
     buenas, asientos = [], []
     for f in sorted(facturas, key=lambda f: f.fecha):
         try:
+            cambios.a_euros(f)
             asientos.append(clas.factura(f))
             buenas.append(f)
         except ValueError as e:
@@ -53,7 +56,7 @@ def procesar(datos, salida, cierre=None):
     clas.cierra_dudas()
 
     apertura = conciliar.leer_apertura(datos / "sumas_saldos.xlsx")
-    con = conciliar.Conciliador(plan, conciliar.leer_mapeo(datos / "mapeo_bancos.xlsx"), apertura, avisos)
+    con = conciliar.Conciliador(plan, conciliar.leer_mapeo(datos / "mapeo_bancos.xlsx"), apertura, avisos, cambios)
     con.carga(buenas, asientos)
     contabilizados, registrados = [], []
     for m in sorted(movs, key=lambda m: m.fecha):

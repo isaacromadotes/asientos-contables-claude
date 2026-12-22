@@ -53,7 +53,7 @@ Para facturas escaneadas hace falta Tesseract con idioma español (`spa.trainedd
 python scripts/main.py CARPETA_DATOS --salida CARPETA_DATOS/output [--cierre AAAA-MM-DD]
 ```
 
-`CARPETA_DATOS` contiene los 3 Excel base y las carpetas `gastos/`, `ingresos/` y `extractos/`. Sin `--cierre`, se usa el fin del último mes con documentos. Pásalo siempre que el usuario haya dicho el mes.
+`CARPETA_DATOS` contiene los 3 Excel base y las carpetas `gastos/`, `ingresos/` y `extractos/`. Si hay facturas en divisa, también `tipos_cambio.csv` (`Fecha;Moneda;Unidades por euro`, con los tipos oficiales del BCE). Sin el tipo de esa fecha, la factura no se contabiliza. Sin `--cierre`, se usa el fin del último mes con documentos. Pásalo siempre que el usuario haya dicho el mes.
 
 **3. Revisar con el usuario**
 

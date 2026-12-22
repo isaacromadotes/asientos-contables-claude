@@ -13,7 +13,8 @@ import pdfplumber
 from comun import CERO, Aviso, fecha, importe, norm, redondea, zona
 from duplicados import sha256
 
-IMPORTE = re.compile(r"-?\s?\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?\s*€|-?\s?\d+,\d{2}(?!\d)")
+IMPORTE = re.compile(r"-?\s?\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?\s*(?:€|EUR\b|USD\b|US\$|\$|GBP\b|£)|-?\s?\d+,\d{2}(?!\d)")
+MONEDAS = ((r"USD|US\$|\$", "USD"), (r"GBP|£", "GBP"))
 NIF = re.compile(r"(?:CIF|NIF|VAT)(?:\s*/\s*NIF)?\s*:?\s*([A-Z0-9][A-Z0-9\-]{6,})", re.I)
 
 
@@ -40,6 +41,9 @@ class Factura:
     rectificativa: bool = False
     escaneada: bool = False
     zona: str = "ES"
+    moneda: str = "EUR"
+    tasa: object = None  # unidades de divisa por euro
+    total_divisa: object = None
 
     @property
     def texto(self):
@@ -194,6 +198,8 @@ def leer_factura(ruta, tipo):
     f.concepto = " ".join(c for c in concepto if c)
     f.notas = " ".join(notas)
     f.zona = zona(f.nif)
+    pie = " ".join(t for t in lineas if norm(t).startswith(("base imponible", "total")) and IMPORTE.search(t))
+    f.moneda = next((m for patron, m in MONEDAS if re.search(patron, pie)), "EUR")
     f.base = base if base is not None else CERO
     f.ivas = [(p, f.base if b is None else b, c) for p, b, c in f.ivas]
     f.total_doc = total if total is not None else CERO

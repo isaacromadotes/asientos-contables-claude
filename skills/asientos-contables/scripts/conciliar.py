@@ -3,9 +3,9 @@ import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 
-from comun import CERO, Asiento, Aviso, columna, euros, filas_excel, importe, norm, solo_alnum, tokens
+from comun import CERO, Asiento, Aviso, columna, euros, filas_excel, importe, norm, redondea, solo_alnum, tokens
+from divisas import DESVIO_MAXIMO
 
-TOLERANCIA_CAMBIO = 10  # % máximo de diferencia para atribuirla al tipo de cambio
 DIAS_TRASPASO = 5
 
 
@@ -18,7 +18,9 @@ class Partida:
     cuenta: str
     total: object
     pendiente: object
-    zona: str = "ES"
+    moneda: str = "EUR"
+    total_divisa: object = None
+    ivas: list = field(default_factory=list)  # (cuenta 477, cuota)
     texto: str = ""
     apertura: bool = False
     pagos: list = field(default_factory=list)
@@ -49,7 +51,8 @@ def leer_apertura(ruta):
 
 
 class Conciliador:
-    def __init__(self, plan, mapeo, apertura, avisos):
+    def __init__(self, plan, mapeo, apertura, avisos, cambios):
+        self.cambios, self.anomalas = cambios, []
         self.plan, self.mapeo, self.avisos = plan, mapeo, avisos
         self.partidas, self.comisiones, self.traspasos = [], [], []
         self.apertura = apertura
@@ -61,7 +64,8 @@ class Conciliador:
         for f, a in zip(facturas, asientos):
             pref = ("400", "410") if f.tipo == "gasto" else ("430",)
             cuenta = next(c for c, *_ in a.lineas if c.startswith(pref))
-            self.partidas.append(Partida(f.numero, f.tercero, f.tipo, cuenta, f.total, f.total, f.zona, f.texto))
+            self.partidas.append(Partida(f.numero, f.tercero, f.tipo, cuenta, f.total, f.total, f.moneda, f.total_divisa,
+                                         [(c, h - d) for c, d, h in a.lineas if c.startswith("477")], f.texto))
         repetidas = []
         for cuenta, desc, saldo in self.apertura:
             if not cuenta.startswith(("400", "410", "430")) or not saldo:
@@ -207,18 +211,25 @@ class Conciliador:
                 self.comisiones.append((m.concepto, dif))
                 self.avisa("CONFIRMING", p.numero, f"{p.tercero}: anticipo de {euros(imp)} sobre {euros(p.total)}; {euros(dif)} de comisión.")
                 return cierra((cuenta, p.total), (self.plan.busca("626", "confirming", "bancario")[0], -dif))
-            if p.zona == "EXTRA" and pct <= TOLERANCIA_CAMBIO:
+            if p.moneda != "EUR":
                 salda()
                 positiva = (dif < 0) if cobro else (dif > 0)
                 cta = self.plan.busca("768" if positiva else ("668", "664"), "cambio")[0]
-                self.avisa("DIFERENCIA_CAMBIO", p.numero, f"{p.tercero}: factura {euros(p.total)}, banco {euros(imp)}; diferencia "
-                           f"{'positiva' if positiva else 'negativa'} de {euros(abs(dif))}. Confirmar divisa y tipo de cambio de la factura.")
+                self.avisa("DIFERENCIA_CAMBIO", p.numero, f"{p.tercero}: {euros(p.total_divisa)} {p.moneda} = {euros(p.total)} en la factura y {euros(imp)} en el banco; "
+                           f"diferencia {'positiva' if positiva else 'negativa'} de {euros(abs(dif))}.")
+                oficial = self.cambios.tipo(p.moneda, m.fecha)
+                if oficial and abs(imp - p.total_divisa / oficial) * 100 > DESVIO_MAXIMO * p.total_divisa / oficial:
+                    a.dudoso = True
+                    self.anomalas.append(f"{p.numero}: el banco aplica {p.total_divisa / imp:.4f} {p.moneda}/€ y el oficial es {oficial} "
+                                         f"({euros(abs(imp - redondea(p.total_divisa / oficial)))} de desvío)")
                 return cierra((cuenta, p.total), (cta, -dif))
             if cobro and dif > 0 and pct <= 5 and re.search(r"\bpp\b|pronto pago", f"{cpto} {p.texto}"):
                 salda()
-                self.avisa("PRONTO_PAGO", p.numero, f"{p.tercero}: descuento de {euros(dif)} ({pct:.2f}%). Si es posterior a la factura, "
-                           "falta emitir rectificativa para recuperar su IVA.")
-                return cierra((cuenta, p.total), (self.plan.busca("706", "pronto pago")[0], -dif))
+                ivas = [(cta, redondea(cuota * dif / p.total)) for cta, cuota in p.ivas]
+                self.avisa("PRONTO_PAGO", p.numero, f"{p.tercero}: descuento de {euros(dif)} ({pct:.2f}%), con {euros(sum(c for _, c in ivas))} de IVA. "
+                           "Hay que emitir factura rectificativa para poder minorar el IVA repercutido.")
+                return cierra((cuenta, p.total), (self.plan.busca("706", "pronto pago")[0], sum((c for _, c in ivas), CERO) - dif),
+                              *((cta, -c) for cta, c in ivas))
         previo = p.total - p.pendiente
         p.pagos.append((m.doc, imp))
         p.pendiente -= imp
@@ -230,6 +241,9 @@ class Conciliador:
         return cierra((cuenta, imp))
 
     def pendientes(self, cierre):
+        if self.anomalas:
+            self.avisa("CAMBIO_ANOMALO", f"{len(self.anomalas)} operaciones", f"Se alejan más de un {DESVIO_MAXIMO}% del tipo oficial: "
+                       + "; ".join(self.anomalas) + ". ¿Es correcto el importe del banco o de la factura?", True)
         abiertas = [p for p in self.partidas if p.pendiente > 0 and p.total > 0]
         for p in abiertas:
             if p.tipo == "ingreso" and "moros" in norm(self.plan.cuentas[p.cuenta]):
