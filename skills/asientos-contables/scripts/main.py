@@ -84,6 +84,7 @@ def procesar(datos, salida, cierre=None, nif=None):
         if c.startswith("100") and s > 0:
             avisos.append(Aviso("CAPITAL_DEUDOR", c, f"{desc} tiene saldo deudor de {euros(s)}; el capital va siempre en el haber.", True))
     pendientes = Pendientes(salida / "pendientes.json", periodo)
+    apertura_bancos = pendientes.apertura_bancos(apertura, avisos)
     con = conciliar.Conciliador(plan, conciliar.leer_mapeo(datos / "mapeo_bancos.xlsx"), apertura, avisos, cambios)
     con.carga(buenas, asientos, pendientes.cargar())
     contabilizados, registrados = [], []
@@ -105,7 +106,7 @@ def procesar(datos, salida, cierre=None, nif=None):
 
     asientos = sorted(asientos + contabilizados, key=lambda a: a.fecha)
     comprobar(asientos, plan)
-    bancos = conciliar.cuadre_bancos(movs, asientos, apertura)
+    bancos = conciliar.cuadre_bancos(movs, asientos, apertura_bancos)
     escribir_diario(salida / f"asientos_{periodo}.xlsx", asientos)
     escribir_trazabilidad(salida / f"trazabilidad_{periodo}.xlsx", asientos)
     escribir_log(salida / f"log_revision_{periodo}.md", periodo, avisos, asientos, bancos, conteo)
@@ -114,7 +115,7 @@ def procesar(datos, salida, cierre=None, nif=None):
         if getattr(x, "huella", ""):
             registro.anota(x.huella)
     registro.guarda()
-    pendientes.guarda([p for p in con.partidas if not p.apertura and p.pendiente > 0 and p.total > 0])
+    pendientes.guarda([p for p in con.partidas if not p.apertura and p.pendiente > 0 and p.total > 0], apertura, apertura_bancos, asientos)
     print(f"{len(asientos)} asientos · {sum(a.critico for a in avisos)} avisos críticos · {salida}")
     return salida, periodo
 

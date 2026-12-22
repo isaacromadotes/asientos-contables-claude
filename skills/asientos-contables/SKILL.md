@@ -106,7 +106,10 @@ Necesita `referencia/resultado_esperado.xlsx` y `referencia/comprobaciones.json`
 - Venta con retención: 473 al debe. Venta con recargo de equivalencia: haber en una 477. Abonos con retención.
 - Rectificativa: siempre se trata como abono. Si venía con importes en positivo, aviso crítico.
 - Inversión del sujeto pasivo (proveedor español): autorrepercute 472 y 477 al 21 % por defecto, con aviso crítico para confirmar el tipo.
-- Proveedor de fuera de la UE: servicio (software, cloud, publicidad...) autorrepercute el IVA, sin DUA; bien, aviso del DUA; si el concepto no lo aclara, aviso `EXTRACOM_DUDA`: **pregunta al usuario** si es un servicio o un bien.
+- Proveedor de fuera de la UE: servicio (software, cloud, publicidad...) autorrepercute el IVA, sin DUA; bien, aviso del DUA; si el concepto no lo aclara, el aviso `IMPORTACION` lo plantea: **pregunta al usuario** si es un servicio o un bien.
+- Abono de un proveedor de la UE, o de un servicio de fuera de la UE: revierte también el IVA autorrepercutido (472 y 477), con aviso crítico.
+- Cuentas genéricas: un solo aviso `CUENTA_GENERICA` por ejecución, con los proveedores o clientes y sus facturas.
+- Saldo de los bancos: el de cierre pasa al mes siguiente (`pendientes.json`). Si `sumas_saldos.xlsx` se ha actualizado, manda el archivo.
 - Un documento cuyo asiento no cuadra se aparta con aviso crítico y el lote sigue.
 
 ---

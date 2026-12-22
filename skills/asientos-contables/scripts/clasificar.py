@@ -23,7 +23,7 @@ TIPO_ISP_POR_DEFECTO = 21
 class Clasificador:
     def __init__(self, plan, avisos, cierre):
         self.plan, self.avisos, self.cierre = plan, avisos, cierre
-        self.dudas = []
+        self.dudas, self.genericas = [], []
         self.anticipos = {}
 
     def avisa(self, tipo, f, texto, critico=False):
@@ -58,8 +58,7 @@ class Clasificador:
             return propia
         c, segura = self.plan.busca(pref, *GENERICAS)
         if c and segura:
-            self.avisa("CUENTA_GENERICA", f, f"no hay cuenta propia para este {quien}: se usa la genérica {c} {self.plan.cuentas[c]}. "
-                       f"Dar de alta su subcuenta {pref[0]} y relanzar.", True)
+            self.genericas.append((f, f"{quien} sin cuenta propia: {f.tercero}", f"{c} {self.plan.cuentas[c]}"))
             return c
         raise ValueError(f"el plan no tiene cuenta propia para este {quien} ni una genérica: pedir el alta de una subcuenta {pref[0]}")
 
@@ -71,8 +70,7 @@ class Clasificador:
             return c
         genericas = [g for g, d in self.plan.cuentas.items() if g.startswith(pref) and not NO_GENERICA_IVA.search(norm(d))]
         if genericas:
-            self.avisa("CUENTA_GENERICA", f, f"el plan no tiene cuenta de IVA del {pct}%: se usa la genérica {genericas[0]} {self.plan.cuentas[genericas[0]]}. "
-                       f"Dar de alta la cuenta del {pct}% y relanzar.", True)
+            self.genericas.append((f, f"falta la cuenta de IVA del {pct}%", f"{genericas[0]} {self.plan.cuentas[genericas[0]]}"))
             return genericas[0]
         raise ValueError(f"el plan no tiene cuenta {pref} para el IVA del {pct}%: pedir el alta antes de contabilizar")
 
@@ -85,7 +83,11 @@ class Clasificador:
             for f in grupo[1:]:
                 if f.nif != grupo[0].nif:
                     self.avisa("CIF_INVALIDO", f, f"el CIF {f.nif} no coincide con {grupo[0].nif} (fra. {grupo[0].numero}). ¿Corregir?", True)
-        malos = sorted({(f.tercero, f.nif) for f in facturas if nif_valido(f.nif) is False or (nif_valido(f.nif) is None and f.zona == "ES")})
+        sin_nif = [f for f in facturas if not f.nif]
+        if sin_nif:
+            self.avisos.append(Aviso("NIF_NO_ENCONTRADO", f"{len(sin_nif)} facturas", "NIF no encontrado en la factura. Sin él no se sabe si la operación es "
+                                     "nacional o de fuera, y se ha tratado como nacional: " + "; ".join(f"{f.numero} {f.tercero}" for f in sin_nif) + ".", True))
+        malos = sorted({(f.tercero, f.nif) for f in facturas if f.nif and (nif_valido(f.nif) is False or (nif_valido(f.nif) is None and f.zona == "ES"))})
         if malos:
             self.avisos.append(Aviso("CIF_DIGITO_CONTROL", f"{len(malos)} terceros", "El dígito de control no es correcto. Verificar antes del modelo 347: "
                                      + "; ".join(f"{n} ({c})" for n, c in malos) + ".", True))
@@ -93,18 +95,18 @@ class Clasificador:
     # --- facturas ---
     def factura(self, f):
         """Asiento de la factura. Si no se puede contabilizar con seguridad lanza ValueError y no deja rastro en el lote."""
-        n_dudas, n_avisos, anticipos = len(self.dudas), len(self.avisos), dict(self.anticipos)
+        n_dudas, n_avisos, n_genericas, anticipos = len(self.dudas), len(self.avisos), len(self.genericas), dict(self.anticipos)
         try:
             return self._factura(f)
         except ValueError:
-            del self.dudas[n_dudas:], self.avisos[n_avisos:]
+            del self.dudas[n_dudas:], self.avisos[n_avisos:], self.genericas[n_genericas:]
             self.anticipos = anticipos
             raise
 
     def _factura(self, f):
         divisa = f" ({euros(f.total_divisa)} {f.moneda} a {f.tasa})" if f.tasa else ""
         a = Asiento(f.fecha, f"Fra. {f.numero} {f.tercero}{divisa}", f.numero, f.hash, origen=f.fichero)
-        n_dudas = len(self.dudas)
+        n_dudas, n_genericas = len(self.dudas), len(self.genericas)
         if f.rectificativa and f.abono_positivo:
             self.avisa("ABONO_IMPORTES_POSITIVOS", f, "factura rectificativa con importes en positivo: se contabiliza como abono (al revés que una "
                        "factura normal). Confirmar que es una rebaja y no un aumento del importe.", True)
@@ -116,7 +118,7 @@ class Clasificador:
             self.avisa("TOTAL_NO_CUADRA", f, f"el total impreso es {euros(f.total_doc)}, pero base e impuestos suman {euros(leido)}. Puede faltar una línea por leer: revisar antes de contabilizar.", True)
         if not a.lineas or a.descuadre:
             raise ValueError(f"el asiento no cuadra (diferencia de {euros(abs(a.descuadre))} entre debe y haber): se aparta para no contabilizar algo erróneo")
-        a.dudoso = len(self.dudas) > n_dudas or any(v.critico and v.doc == f.numero for v in self.avisos)
+        a.dudoso = len(self.dudas) > n_dudas or len(self.genericas) > n_genericas or any(v.critico and v.doc == f.numero for v in self.avisos)
         return a
 
     def regla(self, f):
@@ -159,12 +161,38 @@ class Clasificador:
         pistas = [f"alquileres {f.ret_pct}%", "alquiler"] if alquiler else [f"profesionales {f.ret_pct}%", f"{f.ret_pct}%"]
         return self.cuenta(f, "4751", *pistas)
 
-    def autorrepercute(self, f, a, pct, tipo, motivo):
+    def autorrepercute(self, f, a, pct, tipo, motivo, abono=False):
         """IVA soportado y repercutido a la vez (inversión del sujeto pasivo)."""
         cuota = redondea(f.base * Decimal(pct) / 100)
         a.linea(self.cuenta_estricta(f, "472", "el IVA soportado con inversión del sujeto pasivo", *PISTAS_ISP), cuota)
         a.linea(self.cuenta_estricta(f, "477", "el IVA repercutido con inversión del sujeto pasivo", *PISTAS_ISP), CERO, cuota)
-        self.avisa(tipo, f, f"{motivo} se autorrepercute el IVA del {pct}% ({euros(cuota)}), deducible a la vez. Confirmar el tipo (se ha supuesto el {pct}%).", True)
+        accion = "se revierte el IVA autorrepercutido" if abono else "se autorrepercute el IVA"
+        self.avisa(tipo, f, f"{motivo} {accion} del {pct}% ({euros(abs(cuota))}), deducible a la vez. Confirmar el tipo (se ha supuesto el {pct}%).", True)
+
+    def isp_intracom(self, f, a, motivo):
+        """Autorrepercusión de una compra a la UE. En un abono la base es negativa y las dos líneas cambian de columna."""
+        cuota = redondea(f.base * Decimal("0.21"))
+        a.linea(self.cuenta(f, "472", "intracom"), cuota)
+        a.linea(self.cuenta(f, "477", "intracom", "isp"), CERO, cuota)
+        self.avisa("ISP_INTRACOM", f, f"{motivo} IVA del 21% ({euros(abs(cuota))}), deducible a la vez. ¿Correcto? Incluir en el modelo 349.", True)
+
+    def abono_de_fuera(self, f, a):
+        """El abono de una compra sin IVA (de la UE, de fuera de la UE o con inversión del sujeto pasivo) deshace también el IVA que se autorrepercutió."""
+        if f.zona == "UE":
+            self.isp_intracom(f, a, "abono: se revierte el autorrepercutido,")
+        elif f.zona == "EXTRA":
+            naturaleza = self.naturaleza(f)
+            if naturaleza == "servicio":
+                self.autorrepercute(f, a, TIPO_ISP_POR_DEFECTO, "ISP_EXTRACOM", "abono de un servicio prestado desde fuera de la UE:", abono=True)
+            elif naturaleza is None:
+                self.avisa("IMPORTACION", f, "abono de un proveedor de fuera de la UE y el concepto no aclara qué es. ¿Es un servicio o un bien? Si es un "
+                           "servicio, hay que revertir también el IVA autorrepercutido (472 y 477); si es un bien, revisar el DUA. No se ha revertido IVA.", True)
+        elif ISP_TEXTO.search(f.texto):  # inversión del sujeto pasivo nacional
+            if f.ivas:
+                self.avisa("ISP_NACIONAL", f, "abono que indica inversión del sujeto pasivo pero lleva IVA: no se revierte nada en la 472 ni en la 477. "
+                           "Revisar con el proveedor.", True)
+            else:
+                self.autorrepercute(f, a, TIPO_ISP_POR_DEFECTO, "ISP_NACIONAL", "abono de una operación con inversión del sujeto pasivo (sin IVA):", abono=True)
 
     def gasto(self, f, a):
         ter = self.tercero(f)
@@ -176,6 +204,7 @@ class Clasificador:
                 a.linea(self.cuenta_iva(f, pct), c)
             if f.retencion:
                 a.linea(self.cuenta_retencion(f), CERO, f.retencion)
+            self.abono_de_fuera(f, a)
             return
 
         gasto, total = f.base, f.total
@@ -220,10 +249,7 @@ class Clasificador:
         for pct, _, c in ivas:
             a.linea(self.cuenta_iva(f, pct), c)
         if f.zona == "UE":
-            cuota = redondea(f.base * Decimal("0.21"))
-            a.linea(self.cuenta(f, "472", "intracom"), cuota)
-            a.linea(self.cuenta(f, "477", "intracom", "isp"), CERO, cuota)
-            self.avisa("ISP_INTRACOM", f, f"se autorrepercute IVA del 21% ({euros(cuota)}), deducible a la vez. ¿Correcto? Incluir en el modelo 349.", True)
+            self.isp_intracom(f, a, "se autorrepercute")
         elif f.zona == "EXTRA":
             naturaleza = self.naturaleza(f)
             if naturaleza == "servicio":
@@ -231,9 +257,9 @@ class Clasificador:
             elif naturaleza == "bien":
                 self.avisa("IMPORTACION", f, "factura extracomunitaria sin IVA. ¿Tienes el DUA? Hace falta para el IVA de importación y los aranceles.", True)
             else:
-                self.avisa("EXTRACOM_DUDA", f, "proveedor de fuera de la UE y el concepto no aclara qué es. ¿Es un servicio o un bien? Si es un servicio, se autorrepercute "
-                           "el IVA; si es un bien, hace falta el DUA de importación. Se ha contabilizado provisionalmente como bien.", True)
-                self.avisa("IMPORTACION", f, "si es un bien: factura extracomunitaria sin IVA, hace falta el DUA para el IVA de importación y los aranceles.", True)
+                self.avisa("IMPORTACION", f, "proveedor de fuera de la UE y el concepto no aclara qué es. ¿Es un servicio o un bien? Si es un servicio, se "
+                           "autorrepercute el IVA; si es un bien, es una importación y hace falta el DUA para el IVA de importación y los aranceles. "
+                           "Se ha contabilizado provisionalmente como bien.", True)
         elif ISP_TEXTO.search(f.texto):
             if ivas:
                 self.avisa("ISP_NACIONAL", f, "indica inversión del sujeto pasivo pero lleva IVA repercutido: no se autorrepercute. Revisar con el proveedor.", True)
@@ -308,6 +334,13 @@ class Clasificador:
         return ant.base
 
     def cierra_dudas(self):
+        if self.genericas:  # un solo aviso por ejecución: el mismo proveedor suele repetir en varias facturas
+            grupos = defaultdict(list)
+            for f, motivo, cuenta in self.genericas:
+                grupos[motivo, cuenta].append(f.numero)
+            self.avisos.append(Aviso("CUENTA_GENERICA", f"{len({id(f) for f, *_ in self.genericas})} facturas", "Se han usado cuentas genéricas. Dar de alta "
+                                     "las subcuentas que faltan y relanzar: " + "; ".join(f"{motivo} → {cuenta} (fras. {', '.join(dict.fromkeys(n))})"
+                                                                                  for (motivo, cuenta), n in grupos.items()) + ".", True))
         if self.dudas:
             vistos = {(f.numero, c): f for f, c in self.dudas}
             self.avisos.append(Aviso("CUENTA_DUDOSA", f"{len(vistos)} facturas", "Confirmar la cuenta asignada: "

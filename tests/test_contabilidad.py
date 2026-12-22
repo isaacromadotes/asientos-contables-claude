@@ -134,7 +134,7 @@ def test_05_extracomunitario_poco_claro_pregunta(tmp_path):
     d = crea_datos(tmp_path)
     gasto(d, emisor="Steelworks Ltd", nif_e="US987654321", tipo_iva=None, concepto="Pedido 77")
     a, log = ejecuta(d)
-    assert {"EXTRACOM_DUDA", "IMPORTACION"} <= tipos_criticos(log)  # se contabiliza como bien, pero se pregunta
+    assert "IMPORTACION" in tipos_criticos(log)  # se contabiliza como bien, pero se pregunta, todo en un solo aviso
     assert "¿es un servicio o un bien?" in log.lower()
 
 

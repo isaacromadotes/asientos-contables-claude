@@ -21,7 +21,21 @@ _MONEDA = r"(?:€|EUR\b|USD\b|US\$|\$|GBP\b|£)"
 # Un importe es un número con símbolo de moneda o con exactamente dos decimales (1.234,56 · 1,234.56 · 1234.56)
 IMPORTE = re.compile(rf"(?<![\d.,])-?\s?(?:{_NUM}(?:[.,]\d{{1,2}})?\s*{_MONEDA}|{_NUM}[.,]\d{{2}}(?!\d|[.,]\d))")
 MONEDAS = ((r"USD|US\$|\$", "USD"), (r"GBP|£", "GBP"))
-NIF = re.compile(r"\b(?:C\.?\s?I\.?\s?F\.?|N\.?\s?I\.?\s?F\.?|VAT)(?:\s*/\s*(?:NIF|CIF))?\s*(?:-?IVA)?\s*:?\s*((?=[A-Z0-9\-]*\d)[A-Z0-9][A-Z0-9\-]{6,})", re.I)
+_ETIQUETA_NIF = (r"C\.?\s?I\.?\s?F\.?|N\.?\s?I\.?\s?F\.?|VAT(?:\s*(?:ID|No\.?|number|reg(?:istration)?\.?\s*(?:no\.?|number)?))?|"
+                 r"USt\.?-?\s?Id\.?-?\s?Nr\.?|UID(?:-?Nr\.?)?|TVA|P\.?\s?IVA|Partita\s+IVA|Tax\s+ID")
+NIF_ETIQUETADO = re.compile(rf"\b(?:{_ETIQUETA_NIF})(?:\s*/\s*(?:NIF|CIF))?\s*(?:-?IVA)?\s*[:.]?\s*((?=[A-Z0-9\-]*\d)[A-Z0-9][A-Z0-9\-]{{6,}})", re.I)
+# Sin etiqueta solo se reconocen formas inequívocas: NIF/CIF/NIE españoles y NIF-IVA europeos con prefijo de país
+_PAISES_NIF = "AT|BE|BG|CY|CZ|DE|DK|EE|EL|FI|FR|HR|HU|IE|IT|LT|LU|LV|MT|NL|PL|PT|RO|SE|SI|SK"
+NIF_SIN_ETIQUETA = re.compile(rf"(?<![A-Z0-9\-])((?:ES)?(?:[ABCDEFGHJNPQRSUVW]\d{{7}}[0-9A-J]|[XYZ]\d{{7}}[A-Z]|\d{{8}}[A-Z])|(?:{_PAISES_NIF})(?=[0-9A-Z]*\d{{7}})[0-9A-Z]{{8,12}})(?![A-Z0-9])")
+
+
+def busca_nif(texto):
+    """(NIF sin guiones ni espacios, posición donde empieza) del primer NIF del texto, o (None, -1). Con o sin etiqueta."""
+    et, sin = NIF_ETIQUETADO.search(texto), NIF_SIN_ETIQUETA.search(texto)
+    m = min((x for x in (et, sin) if x), key=lambda x: x.start(), default=None)
+    return (re.sub(r"[\s.\-]", "", m.group(1).upper()), m.start()) if m else (None, -1)
+
+
 FECHA = r"(\d{1,2}[/.\-]\d{1,2}[/.\-]\d{4}|\d{4}-\d{1,2}-\d{1,2}|\d{1,2}\s+(?:de\s+)?[a-z]{3,}\.?\s+(?:de\s+)?\d{4})"
 ETIQUETAS_DATOS = re.compile(r"^(factura|fecha|vencim|facturar a|cliente|proveedor|emisor|receptor|datos|direcc|calle|c/|tel|email|www|concepto|descrip)")
 
@@ -130,9 +144,71 @@ def _importes(texto):
     return [importe(x) for x in IMPORTE.findall(texto)]
 
 
-def _numero_en(t):
-    m = re.search(r"\b(?:n[º°o]|n[úu]m(?:ero)?|n(?=[^\w\s]))[^\w\s]{0,2}(?:\s+(\S+)|$)", t, re.I)
-    return m
+# --- celdas: el texto de cada fila agrupado por columnas ------------------------------------------
+
+def _celdas(fila, hueco=8):
+    """Celdas de una fila: palabras contiguas (separadas por menos de `hueco` puntos). Cada celda: (texto, x0, x1)."""
+    grupos = []
+    for p in fila:
+        if grupos and p["x0"] - grupos[-1][-1]["x1"] <= hueco:
+            grupos[-1].append(p)
+        else:
+            grupos.append([p])
+    return [(" ".join(w["text"] for w in g), g[0]["x0"], g[-1]["x1"]) for g in grupos]
+
+
+def _centro(c):
+    return (c[1] + c[2]) / 2
+
+
+def _debajo(celdas, i, celda, tol=70):
+    """Texto de la celda de la fila siguiente cuya columna está más cerca de la de `celda`; "" si no hay ninguna cerca."""
+    if i + 1 >= len(celdas) or not celdas[i + 1]:
+        return ""
+    def lejos(d):  # alineadas por el centro o, si la etiqueta es larga y el valor corto, por la izquierda
+        return min(abs(_centro(d) - _centro(celda)), abs(d[1] - celda[1]))
+
+    c = min(celdas[i + 1], key=lejos)
+    return c[0] if lejos(c) <= tol else ""
+
+
+def _valor_vecino(celdas, i, k):
+    """Valores posibles de una etiqueta sin valor: la celda de su derecha y la de debajo."""
+    fila = celdas[i]
+    return [x for x in (fila[k + 1][0] if k + 1 < len(fila) else "", _debajo(celdas, i, fila[k])) if x]
+
+
+# --- número de factura ----------------------------------------------------------------------------
+
+_N = r"n[ºo°*?'](?![a-záéíóúñ])"  # «nº»; el OCR lo lee a veces como «n*», «n?» o «n'»
+ETIQUETA_NUMERO = re.compile(
+    rf"(?<![a-záéíóúñ])(?:factura(?:\s+(?:rectificativa|simplificada))?(?![a-záéíóúñ]|[-/]\w)|abono(?![a-záéíóúñ]|[-/]\w)|ticket(?![a-záéíóúñ]|[-/]\w)|"
+    rf"n[úu]mero(?:\s+de\s+(?:factura|ticket|abono))?(?![a-záéíóúñ])|n[úu]m(?![a-záéíóúñ])|{_N})"
+    rf"(?:\s*(?:n[úu]mero|n[úu]m|{_N}))?\s*[.:#\-]*\s*", re.I)
+NO_ES_NUMERO = re.compile(r"(?:total|fecha|base|importe|vencim|subtotal|iva|forma|rectifica(?:\s+a)?\s+la)\b")
+
+
+def _token_numero(t):
+    t = (t or "").strip().lstrip("#").strip(".,;:")
+    return t if re.search(r"\d", t) and not fecha(t) and not IMPORTE.fullmatch(t) else ""
+
+
+def _numero(celdas):
+    """Número de factura: lo que sigue a «Factura», «Nº factura», «Número de factura»…, en la misma celda, a su derecha o debajo."""
+    for i, fila in enumerate(celdas):
+        for k, celda in enumerate(fila):
+            t = celda[0]
+            if NO_ES_NUMERO.match(norm(t)):
+                continue
+            for m in ETIQUETA_NUMERO.finditer(t):
+                resto = t[m.end():].split()
+                if resto and (tok := _token_numero(resto[0])):
+                    return tok
+                if not resto:
+                    for v in _valor_vecino(celdas, i, k):
+                        if tok := _token_numero(v.split()[0]):
+                            return tok
+    return ""
 
 
 def _numeros_cabecera(lineas):
@@ -145,34 +221,90 @@ def _numeros_cabecera(lineas):
     return set(out)
 
 
-def _fecha_factura(lineas):
+# --- fecha ----------------------------------------------------------------------------------------
+
+def _fecha_factura(lineas, celdas=()):
     """Fecha de la factura: «fecha factura / emisión» primero, luego «fecha», y nunca un vencimiento."""
     for patron in (rf"fecha\s*(?:de\s*)?(?:factura|emision|expedicion)\s*:?\s*{FECHA}", rf"(?<![a-z])fecha\s*:?\s*{FECHA}"):
         for t in lineas:
             m = re.search(patron, norm(t))
             if m and (d := fecha(m.group(1))):
                 return d
+    for i, fila in enumerate(celdas):  # «Fecha» como cabecera de columna: la fecha está debajo o a la derecha
+        for k, celda in enumerate(fila):
+            if re.fullmatch(r"fecha(?: de)?(?: factura| emision| expedicion)?:?", norm(celda[0])):
+                for v in _valor_vecino(celdas, i, k):
+                    if d := fecha(v):
+                        return d
     for t in lineas:
         if not re.search(r"vencim|vto\b|pago|plazo", norm(t)) and (d := fecha(t)):
             return d
     return None
 
 
-def _nombre_antes_de_nif(lineas, i):
-    """Nombre de la parte cuyo NIF está en la línea i: lo que precede al NIF en la línea o la línea anterior."""
-    antes = re.split(NIF, lineas[i])[0]
-    antes = re.sub(r"^\s*(facturar a|cliente|proveedor|emisor|receptor|raz[oó]n social|nombre)\s*:\s*", "", antes, flags=re.I).strip(" -·|,;:")
-    if len(antes) >= 3:
+# --- partes: proveedor y cliente --------------------------------------------------------------------
+
+ROL = r"facturar a|datos del cliente|cliente|proveedor|emisor|receptor|destinatario|raz[oó]n social|nombre|vendedor|comprador|bill to|sold to"
+ETIQUETA_ROL = re.compile(rf"^\s*(?:{ROL})\s*:?\s*", re.I)
+
+
+def todos_nif(texto):
+    """[(NIF, posición)] de cada NIF del texto, en orden, con o sin etiqueta."""
+    hallados = []
+    for rx in (NIF_ETIQUETADO, NIF_SIN_ETIQUETA):
+        hallados += [(m.start(), m.end(), re.sub(r"[\s.\-]", "", m.group(1).upper())) for m in rx.finditer(texto)]
+    out, fin = [], -1
+    for ini, f, nif in sorted(hallados):
+        if ini >= fin:
+            out.append((nif, ini))
+            fin = f
+    return out
+
+
+DIRECCION = re.compile(r"(?<![a-z])(?:pol[ií]gono|pol\.|p\.\s?i\.|c/|calle|avda?\.?|avenida|paseo|plaza|camino|carretera|ctra\.?|nave|s/n|edificio|"
+                       r"planta|urbanizaci[oó]n|c\.?p\.?)(?![a-z])|\b\d{5}\b|\bn[ºo°]\s*\d", re.I)
+
+
+def _nombre_valido(t):
+    n = norm(t)
+    return (len(n) >= 3 and re.search(r"[a-z]{3}", n) and not ETIQUETAS_DATOS.match(n) and not todos_nif(t) and not DIRECCION.search(t)
+            and not fecha(t) and not re.match(r"(total|base|iva|importe|subtotal|n[ºo]|\d)", n))
+
+
+def _nombre_de_nif(celdas, i, k, texto, pos):
+    """Nombre de la parte cuyo NIF está en la celda (i, k): lo que lo precede en la celda, la celda de la izquierda
+    o, subiendo por la misma columna, la primera celda que parezca un nombre."""
+    antes = ETIQUETA_ROL.sub("", texto[:pos]).strip(" -·|,;:")
+    if _nombre_valido(antes):
         return antes
-    for j in range(i - 1, max(i - 3, -1), -1):
-        c = re.sub(r"^\s*(facturar a|cliente|proveedor|emisor|receptor|raz[oó]n social|nombre)\s*:\s*", "", lineas[j], flags=re.I).strip()
-        if c and not ETIQUETAS_DATOS.match(norm(c)) and not NIF.search(c):
-            return c
+    celda = celdas[i][k]
+    if k and _nombre_valido(c := ETIQUETA_ROL.sub("", celdas[i][k - 1][0]).strip(" -·|,;:")):
+        return c
+    def arriba(j):
+        cerca = [c for c in celdas[j] if abs(_centro(c) - _centro(celda)) <= 90 or abs(c[1] - celda[1]) <= 40]
+        return ETIQUETA_ROL.sub("", min(cerca, key=lambda d: abs(d[1] - celda[1]))[0]).strip(" -·|,;:") if cerca else ""
+
+    for j in range(i - 1, max(i - 4, -1), -1):
+        if _nombre_valido(c := arriba(j)):
+            # Si justo encima hay otra línea que también podría ser el nombre, no se sabe cuál es: no se adivina
+            return "" if j and _nombre_valido(arriba(j - 1)) else c
     return ""
 
 
-def _partes(filas, lineas):
-    """((nombre, nif) emisor, (nombre, nif) receptor, hay_roles). Sin roles etiquetados, emisor y receptor quedan vacíos."""
+def _partes_por_nif(celdas):
+    """Todas las partes con NIF, en orden de aparición, para los diseños sin «Emisor/Receptor»."""
+    out, vistos = [], set()
+    for i, fila in enumerate(celdas):
+        for k, (t, *_) in enumerate(fila):
+            for nif, pos in todos_nif(t):
+                if nif not in vistos:
+                    vistos.add(nif)
+                    out.append((_nombre_de_nif(celdas, i, k, t, pos), nif))
+    return out
+
+
+def _partes(filas, lineas, celdas):
+    """((nombre, nif) emisor, (nombre, nif) receptor, hay_roles). Sin roles completos, emisor y receptor quedan vacíos."""
     for i, f in enumerate(filas):
         rot = {norm(p["text"]).strip(":"): p["x0"] for p in f}
         if "emisor" in rot and "receptor" in rot:
@@ -184,39 +316,37 @@ def _partes(filas, lineas):
                     t = _txt([p for p in g if dentro(p)])
                     if t:
                         col.append(t)
-            return (*tuple((c[0] if c else "", next((m.group(1) for t in c if (m := NIF.search(t))), "")) for c in cols), True)
+            return (*tuple((c[0] if c else "", next((n for t in c if (n := busca_nif(t)[0])), "")) for c in cols), True)
     datos, rol = {}, None
     for t in lineas:
         m = re.match(r"\s*(emisor|receptor|cliente|proveedor)\s*:\s*(.+)", t, re.I)
         if m:
             rol = "emisor" if m.group(1).lower() in ("emisor", "proveedor") else "receptor"
-            datos[rol] = [re.sub(r"\s*\(.*", "", m.group(2)), ""]
-        n = NIF.search(t)
+            nif, pos = busca_nif(m.group(2))
+            nombre = m.group(2)[:pos] if nif else m.group(2)
+            datos[rol] = [re.sub(r"\s*\(.*", "", nombre).strip(" -·|,;:"), nif or ""]
+            continue
+        n, _ = busca_nif(t)
         if n and rol and not datos[rol][1]:
-            datos[rol][1] = n.group(1)
-    if datos:
-        return (*tuple(tuple(datos.get(r, ("", ""))) for r in ("emisor", "receptor")), True)
+            datos[rol][1] = n
+    if len(datos) == 1:  # solo un rol etiquetado («Cliente: …»): la otra parte es el otro NIF del documento
+        (rol, (_, nif_rol)), = datos.items()
+        otras = [p for p in _partes_por_nif(celdas) if p[1] != nif_limpio(nif_rol)]
+        if otras:
+            datos["receptor" if rol == "emisor" else "emisor"] = list(otras[0])
+    if len(datos) == 2:
+        return (*tuple(tuple(datos[r]) for r in ("emisor", "receptor")), True)
     return ("", ""), ("", ""), False
 
 
-def _partes_por_nif(lineas):
-    """Todas las partes con NIF, en orden de aparición, para los diseños sin «Emisor/Receptor»."""
-    out = []
-    for i, t in enumerate(lineas):
-        m = NIF.search(t)
-        if m:
-            out.append((_nombre_antes_de_nif(lineas, i), m.group(1)))
-    return out
-
-
-def _identifica_tercero(f, tipo, emisor, receptor, hay_roles, lineas, mi_nif, todo):
+def _identifica_tercero(f, tipo, emisor, receptor, hay_roles, celdas, mi_nif, todo):
     """Fija f.tercero y f.nif. Con el NIF de la empresa se sabe cuál de las partes es la contraparte."""
     mio = nif_limpio(mi_nif)
     if hay_roles:
         partes = [emisor, receptor]
         por_defecto = emisor if tipo == "gasto" else receptor
     else:
-        partes = _partes_por_nif(lineas)
+        partes = _partes_por_nif(celdas)
         por_defecto = None
         if not partes:
             return  # nada que interpretar: el motivo será la lista de campos que faltan
@@ -261,40 +391,81 @@ def _es_total(n):
         r"total (iva|impuestos?|retenc\w*|cuota\w*|bruto|descuentos?|recargo|suplidos)", n)
 
 
+# --- tabla de IVA con cabeceras de columna --------------------------------------------------------
+
+COLUMNAS_IVA = (("base", r"(base( imponible| imp\.?)?)"), ("pct", r"(% ?i\.?v\.?a\.?|i\.?v\.?a\.? ?%|tipo( (de )?i\.?v\.?a\.?)?|i\.?v\.?a\.?|%)"),
+                ("cuota", r"(cuota( (de )?i\.?v\.?a\.?)?|importe i\.?v\.?a\.?)"), ("total", r"(total( factura)?|importe total)"))
+CABECERA_CONCEPTO = {"cant", "cantidad", "precio", "unitario", "importe", "uds", "ud", "unidades", "total", "base", "subtotal", "iva", "dto", "descuento"}
+
+
+def _columna(texto):
+    t = norm(texto).strip(" .:")
+    return next((c for c, patron in COLUMNAS_IVA if re.fullmatch(patron, t)), None)
+
+
+def _tabla_iva(celdas, i):
+    """Tabla de IVA cuya cabecera está en la fila i: cada valor es de la columna de cabecera más cercana.
+    Devuelve (lista de (tipo, base, cuota), total de la tabla o None, filas consumidas contando la cabecera)."""
+    cabecera = [(_columna(c[0]), _centro(c)) for c in celdas[i]]
+    if not {"base", "pct", "cuota"} <= {col for col, _ in cabecera}:
+        return [], None, 0
+    ivas, totales, n = [], [], 1
+    for fila in celdas[i + 1:]:
+        valores = {}
+        for c in fila:
+            col = min(cabecera, key=lambda h: abs(h[1] - _centro(c)))[0]
+            valores[col] = c[0]
+        base, cuota = (_importes(valores.get(k, "")) for k in ("base", "cuota"))
+        pct = re.fullmatch(r"(\d{1,2})(?:[.,]0+)?\s*%?", valores.get("pct", "").strip())
+        if not (len(base) == 1 and len(cuota) == 1 and pct):
+            break
+        ivas.append((int(pct.group(1)), base[0], cuota[0]))
+        totales += _importes(valores.get("total", ""))
+        n += 1
+    return ivas, totales[0] if len(ivas) == 1 and totales else None, n if ivas else 0
+
+
 def leer_factura(ruta, tipo, mi_nif=None):
     filas, con_ocr = leer_filas(ruta)
     lineas = [_txt(f) for f in filas]
+    celdas = [_celdas(f) for f in filas]
     f = Factura(tipo, Path(ruta).name, sha256(ruta))
     todo = "\n".join(lineas)
 
     if len(_numeros_cabecera(lineas)) > 1:
         raise VariasFacturas("el PDF contiene varias facturas (" + ", ".join(sorted(_numeros_cabecera(lineas))) + "); sepáralas en un PDF por factura")
-    for i, t in enumerate(lineas):
-        # El OCR suele leer «nº» como «n*», «n?» o «n'»
-        m = _numero_en(t)
-        if m and re.search(r"factura|abono|ticket|n[uú]m", t, re.I):
-            siguiente = lineas[i + 1].split()[0] if i + 1 < len(lineas) and lineas[i + 1].split() else ""
-            f.numero = next((x for x in (m.group(1) or "", siguiente) if re.search(r"\d", x)), "")
-            if f.numero:
-                break
-    f.fecha = _fecha_factura(lineas)
+    f.numero = _numero(celdas)
+    f.fecha = _fecha_factura(lineas, celdas)
     f.rectificativa = bool(re.search(r"rectificativa|nota de abono", norm(todo)))
     f.escaneada = con_ocr or "escanead" in norm(todo)
-    emisor, receptor, hay_roles = _partes(filas, lineas)
-    _identifica_tercero(f, tipo, emisor, receptor, hay_roles, lineas, mi_nif, todo)
+    emisor, receptor, hay_roles = _partes(filas, lineas, celdas)
+    _identifica_tercero(f, tipo, emisor, receptor, hay_roles, celdas, mi_nif, todo)
 
     if not any(norm(t).startswith(("concepto", "descripcion", "detalle")) for t in lineas):  # cabecera perdida en el OCR
         j = next((i for i, t in enumerate(lineas) if _es_base(norm(t)) and IMPORTE.search(t)), 0)
         if j:
             lineas.insert(j - 1, "Concepto")
+            celdas.insert(j - 1, [("Concepto", 0, 0)])
     fase, concepto, notas, base, total, tabla_base = 0, [], [], None, None, CERO
-    for t in lineas:
+    base_es_subtotal, total_tabla, saltar, filas_tabla = False, None, 0, []
+    for i, t in enumerate(lineas):
+        if saltar:
+            saltar -= 1
+            continue
         n = norm(t)
+        tabla, total_t, consumidas = _tabla_iva(celdas, i)
+        if tabla:
+            fase, total_tabla, saltar = 2, total_t, consumidas - 1
+            f.ivas += tabla
+            tabla_base += sum((b for _, b, _ in tabla), CERO)
+            filas_tabla += lineas[i + 1:i + consumidas]
+            continue
         if fase == 0:
             if n.startswith(("concepto", "descripcion", "detalle")):
                 fase = 1
                 resto = re.sub(r"^\W*(?:concepto|descripci[oó]n|detalle)\W*", "", t, flags=re.I)
-                if resto and not norm(resto).startswith(("base", "importe", "total", "cantidad", "precio")):
+                palabras = set(re.findall(r"[a-z]+", norm(resto)))  # «Cant. Precio Importe» es cabecera, no concepto
+                if resto and not palabras <= CABECERA_CONCEPTO and not norm(resto).startswith(("base", "importe", "total", "cantidad", "precio")):
                     concepto.append(resto)
             continue
         m_multi = re.search(r"\((\d+)\s*%\)\s*:?\s*([\d.,]+)\s*€\W+IVA\s*([\d.,]+)", t)
@@ -308,18 +479,19 @@ def leer_factura(ruta, tipo, mi_nif=None):
             tabla_base += b
         elif _es_base(n) and not IMPORTE.search(t):  # cabecera de la tabla de IVA
             fase = 2
-        elif _es_base(n) and base is None:
-            fase, base = 2, _ultimo(t)
+        elif _es_base(n) and (base is None or (base_es_subtotal and not n.startswith("subtotal"))):
+            # «Subtotal» solo vale de base mientras no aparezca una «Base imponible» (puede haber un descuento entre medias)
+            fase, base, base_es_subtotal = 2, _ultimo(t), n.startswith("subtotal")
         elif fase == 1:
             concepto.append(IMPORTE.sub("", t).strip())
         elif (m := re.match(r"(?:cuota\s+)?i\.?v\.?a\.?\s*\(?\s*(?:al\s+)?(\d+(?:[.,]\d+)?)\s*%", n)):
-            valores = _importes(t)
+            valores = _importes(re.sub(r"\d+(?:[.,]\d+)?\s*%", " ", t))  # «(21,00%)» no es un importe
             pct = int(round(float(m.group(1).replace(",", "."))))
             if pct and valores:
                 f.ivas.append((pct, valores[0] if len(valores) > 1 else None, valores[-1]))
             else:
                 notas.append(t)
-        elif n.startswith(("retencion", "irpf")):
+        elif re.match(r"retencion|i\.?r\.?p\.?f", n):
             m = re.search(r"(\d+(?:[.,]\d+)?)\s*%", t)
             f.ret_pct = int(float(m.group(1).replace(",", "."))) if m else None
             f.retencion = abs(_ultimo(t) or CERO)
@@ -335,12 +507,13 @@ def leer_factura(ruta, tipo, mi_nif=None):
     f.concepto = " ".join(c for c in concepto if c)
     f.notas = " ".join(notas)
     f.zona = zona(f.nif)
-    pie = " ".join(t for t in lineas if (_es_base(norm(t)) or _es_total(norm(t))) and IMPORTE.search(t))
+    pie = " ".join([t for t in lineas if (_es_base(norm(t)) or _es_total(norm(t))) and IMPORTE.search(t)] + filas_tabla)
     f.moneda = next((m for patron, m in MONEDAS if re.search(patron, pie)), "EUR")
     if base is None and tabla_base:
         base = tabla_base
     f.base = base if base is not None else CERO
     f.ivas = [(p, f.base if b is None else b, c) for p, b, c in f.ivas]
+    total = total if total is not None else total_tabla
     f.total_doc = total if total is not None else CERO
     if f.rectificativa:
         normaliza_abono(f)

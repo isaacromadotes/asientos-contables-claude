@@ -33,7 +33,7 @@ Un PDF con varias facturas no se contabiliza (`VARIAS_FACTURAS`): sepáralas en 
 ## Errores típicos del primer mes
 
 ### «Me faltan cuentas»
-Si un proveedor o cliente no tiene cuenta propia, se usa la genérica con aviso crítico `CUENTA_GENERICA`; si no hay genérica (o falta la cuenta del tipo de IVA), la factura se aparta con un aviso que pide el alta. Añade la cuenta en `plan_cuentas.xlsx` y relanza.
+Si un proveedor o cliente no tiene cuenta propia, se usa la genérica, con un solo aviso crítico `CUENTA_GENERICA` que lista proveedores y facturas; si no hay genérica (o falta la cuenta del tipo de IVA), la factura se aparta con un aviso que pide el alta. Añade la cuenta en `plan_cuentas.xlsx` y relanza.
 
 ### «Un movimiento del banco queda sin contabilizar»
 Añade la regla en `mapeo_bancos.xlsx`. Una expresión regular mal escrita detiene el proceso con un mensaje que indica la fila.
@@ -48,4 +48,5 @@ Es la señal más importante. No pases al mes siguiente hasta que cuadre.
 
 1. Deja en `gastos/`, `ingresos/` y `extractos/` solo los documentos del mes nuevo (o todos: lo ya contabilizado se omite con un aviso).
 2. Lanza el mes con su `--cierre`. Las facturas que quedaron pendientes de cobro o pago se recuperan solas de `output/pendientes.json`, así el pago de una factura de octubre se concilia en noviembre. No hace falta repetirlas en `sumas_saldos.xlsx`; si las incluyes, se cuentan una sola vez.
-3. No borres `output/registro_hashes.json` ni `output/pendientes.json`.
+3. El saldo de cada banco también se arrastra: el mes siguiente parte del saldo contable con el que cerró el anterior, sin que tengas que tocar `sumas_saldos.xlsx`. Si actualizas `sumas_saldos.xlsx`, se usa el del archivo (no se suma dos veces); si no coincide con el cierre anterior, avisa con `SALDO_BANCO_DIFIERE`.
+4. No borres `output/registro_hashes.json` ni `output/pendientes.json`, y usa la misma carpeta de salida todos los meses: ahí se guardan los pendientes y los saldos. Si el mes anterior se cerró con una versión que no guardaba saldos, vuelve a lanzarlo antes (o actualiza `sumas_saldos.xlsx`).
