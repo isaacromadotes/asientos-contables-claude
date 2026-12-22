@@ -56,6 +56,12 @@ def procesar(datos, salida, cierre=None):
     clas.cierra_dudas()
 
     apertura = conciliar.leer_apertura(datos / "sumas_saldos.xlsx")
+    descuadre = sum((s for *_, s in apertura), CERO)
+    if descuadre:
+        avisos.append(Aviso("APERTURA_DESCUADRADA", "sumas_saldos.xlsx", f"Debe y haber difieren en {euros(abs(descuadre))}. Corregir antes de contabilizar.", True))
+    for c, desc, s in apertura:
+        if c.startswith("100") and s > 0:
+            avisos.append(Aviso("CAPITAL_DEUDOR", c, f"{desc} tiene saldo deudor de {euros(s)}; el capital va siempre en el haber.", True))
     con = conciliar.Conciliador(plan, conciliar.leer_mapeo(datos / "mapeo_bancos.xlsx"), apertura, avisos, cambios)
     con.carga(buenas, asientos)
     contabilizados, registrados = [], []
