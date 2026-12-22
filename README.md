@@ -9,6 +9,8 @@
 [![Autor: Isaac Romà](https://img.shields.io/badge/autor-Isaac%20Romà-orange.svg)](https://isaacroma.com)
 [![Consultoría](https://img.shields.io/badge/implantación%20profesional-isaacroma.com-red.svg)](https://isaacroma.com)
 
+> 🚧 **Proyecto en desarrollo.** Los scripts del núcleo son una primera versión, probada solo con un dataset ficticio. Revisa siempre el resultado con tu asesor antes de contabilizar.
+
 ---
 
 ## 👤 Sobre el autor y creador de este proyecto

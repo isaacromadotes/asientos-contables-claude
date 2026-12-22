@@ -4,7 +4,7 @@ description: Núcleo del sistema de generación automática de asientos contable
 author: Isaac Romà
 author_url: https://isaacroma.com
 support: https://isaacroma.com
-version: 1.0.0
+version: 0.1.0
 license: MIT
 ---
 
@@ -24,7 +24,7 @@ Genera asientos contables automáticos siguiendo el **Plan General Contable de P
 - **Sumas y saldos de partida** (`sumas_saldos.xlsx`)
 - **PDFs de facturas de gastos** (`/gastos/`)
 - **PDFs de facturas de ingresos** (`/ingresos/`)
-- **Extractos bancarios CSV o PDF** (`/extractos/`)
+- **Extractos bancarios CSV** (`/extractos/`; en PDF aún no)
 
 **Output:**
 - `/output/asientos_YYYY-MM.xlsx` — diario contable listo para importar
@@ -33,7 +33,54 @@ Genera asientos contables automáticos siguiendo el **Plan General Contable de P
 
 ---
 
-## Flujo de trabajo (modo asistido v1)
+## Cómo ejecutarlo: usa siempre los scripts
+
+> 🚧 **En desarrollo.** Probado con un único dataset ficticio. Revisa el resultado antes de contabilizar.
+
+No calcules los asientos a mano: los scripts de `scripts/` (junto a este archivo) aplican el flujo de abajo y validan la partida doble.
+
+**1. Preparación (una vez)**
+
+```bash
+pip install -r scripts/requirements.txt
+```
+
+Para facturas escaneadas hace falta Tesseract con idioma español (`spa.traineddata`, en la instalación o en `~/tessdata`). Sin él, esas facturas no se contabilizan y salen como aviso crítico.
+
+**2. Generar los asientos**
+
+```bash
+python scripts/main.py CARPETA_DATOS --salida CARPETA_DATOS/output [--cierre AAAA-MM-DD]
+```
+
+`CARPETA_DATOS` contiene los 3 Excel base y las carpetas `gastos/`, `ingresos/` y `extractos/`. Sin `--cierre`, se usa el fin del último mes con documentos. Pásalo siempre que el usuario haya dicho el mes.
+
+**3. Revisar con el usuario**
+
+1. Lee `log_revision_YYYY-MM.md` completo.
+2. Plantea los **avisos críticos** uno a uno, explicando el motivo y tu propuesta. No los des por resueltos.
+3. Resume los informativos y la línea de bancos. Si pone DIFERENCIA, dilo.
+4. Las líneas en rojo del diario son las que requieren revisión.
+
+**4. Corregir y relanzar**
+
+- Cuenta mal asignada: ajusta `scripts/reglas_clasificacion.json`, así se recuerda para la próxima vez.
+- Movimiento bancario sin regla: añádela en `mapeo_bancos.xlsx`.
+- Cuenta que falta: añádela en `plan_cuentas.xlsx`, con permiso del usuario.
+- Relanzar el mismo mes lo regenera entero, sin duplicar. No borres `registro_hashes.json`: evita contabilizar dos veces en meses distintos.
+- No edites el diario a mano: el siguiente lanzamiento sobrescribe los cambios.
+
+**Validar contra un dataset de prueba (opcional)**
+
+```bash
+python scripts/validar_resultado.py CARPETA_DATOS CARPETA_SALIDA --minimo 20
+```
+
+Necesita `referencia/resultado_esperado.xlsx` y `referencia/comprobaciones.json` en el dataset.
+
+---
+
+## Flujo de trabajo que aplican los scripts
 
 ### Paso 1 — Validar inputs
 1. Lee los 3 archivos base y verifica columnas esperadas
@@ -46,7 +93,7 @@ Para cada PDF:
 1. Extraer: fecha, proveedor (CIF/NIF), número, base, IVA, retenciones, total, concepto
 2. Identificar cuenta de gasto (grupos 6xx)
 3. Identificar cuenta de proveedor (400 o 410)
-4. Si hay ambigüedad → preguntar y recordar la respuesta
+4. Si hay ambigüedad → aviso en el log, para preguntar al usuario
 5. Hashear factura (SHA-256) para evitar duplicados
 
 ### Paso 3 — Procesar facturas de ingresos
@@ -120,6 +167,8 @@ Este skill **no**:
 - Sustituye asesor fiscal/contable colegiado
 - Firma oficialmente cuentas anuales
 - Importa directamente a software contable
+- Lee extractos bancarios en PDF (expórtalos a CSV)
+- Registra nóminas completas: solo el neto que aparece en el banco
 
 ---
 

@@ -1,0 +1,28 @@
+{
+ "_ayuda": "Se aplica la primera regla cuyo 'si' (regex, sin tildes, minúsculas) aparezca en el concepto o, si no hay, en el nombre del proveedor. 'grupo' es el prefijo PGC y 'pista' el texto a buscar en la descripción de TU plan de cuentas. 'duda' pide confirmación.",
+ "umbral_inmovilizado": 1000,
+ "gastos": [
+  {"si": "reparaci|mantenimiento|averia", "grupo": "622", "pista": ["reparaci"]},
+  {"si": "fresadora|torno|maquinaria|prensa|soldadora|carretilla", "grupo": "213", "inmovilizado": true},
+  {"si": "mobiliario|estanteria", "grupo": "216", "inmovilizado": true},
+  {"si": "ordenador|servidor|portatil", "grupo": "217", "inmovilizado": true},
+  {"si": "alquiler|arrendamiento", "grupo": "621", "pista": ["arrendamiento"]},
+  {"si": "electric|\\bluz\\b", "grupo": "628", "pista": ["electric"]},
+  {"si": "\\bagua\\b", "grupo": "628", "pista": ["agua"]},
+  {"si": "telefon|\\bmovil|\\bfibra\\b", "grupo": "628", "pista": ["telefon"]},
+  {"si": "\\bseguro\\b|(?<!materia )\\bprima\\b|poliza", "grupo": "625", "pista": ["seguro"]},
+  {"si": "publicidad|\\bads\\b|\\bcampanas?\\b", "grupo": "627", "pista": ["publicidad"]},
+  {"si": "honorarios|gestoria|notari|escritura|asesor|abogad|diseno|consultor", "grupo": "623", "pista": ["profesional"]},
+  {"si": "combustible|gasoil|gasolina|carburante", "grupo": ["629", "628"], "pista": ["combustible"]},
+  {"si": "licencia|software|cloud|hosting", "grupo": "629", "pista": ["software"]},
+  {"si": "\\blibros?\\b|formacion|curso", "grupo": "629", "pista": ["formacion", "libros"]},
+  {"si": "comida|catering|restaurante|\\bregalo", "grupo": ["629", "627"], "pista": ["atenciones"], "duda": true},
+  {"si": "material oficina|papeleria|impresion|copister|imprenta", "grupo": ["629", "602"], "pista": ["oficina", "imprenta", "consumible"], "duda": true},
+  {"si": "consumible|\\bepis?\\b|broca", "grupo": "602", "pista": ["consumible"]},
+  {"si": "acero|chapa|pintura|materia prima|mercader", "grupo": "600", "pista": ["materia prima", "mercader"]}
+ ],
+ "ingresos": [
+  {"si": "mecanizado|servicio|montaje de|reparaci", "grupo": "705"},
+  {"si": ".", "grupo": "700", "pista": ["mercader", "producto"]}
+ ]
+}
