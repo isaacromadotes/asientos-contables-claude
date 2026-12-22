@@ -1,0 +1,3 @@
+-r skills/asientos-contables/scripts/requirements.txt
+pytest>=8
+reportlab>=4

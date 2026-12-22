@@ -1,24 +1,31 @@
-# Datos sensibles del usuario
+# --- Datos del usuario: nunca se suben ---
+# Resultados y memoria del motor
+output/
+registro_hashes.json
+pendientes.json
 input/
-output/*.xlsx
-output/*.md
-!output/.gitkeep
 
-# Facturas y extractos reales
+# Excel y CSV del usuario en la raíz del repo (las plantillas viven en plantillas/)
+/*.xlsx
+/*.xls
+/*.csv
+/*.pdf
+
+# Carpetas de trabajo con facturas y extractos reales
 /gastos/
 /ingresos/
 /extractos/
 
-# Datasets de prueba: nunca se suben (solo la estructura de carpetas)
-/ejemplos/**
-!/ejemplos/**/
-!/ejemplos/**/.gitkeep
+# Ejemplos: solo la empresa ficticia del repo. Cualquier otro dataset (sobre todo si es real) no se sube
+/ejemplos/*
+!/ejemplos/empresa-ficticia/
 
 # Python
 __pycache__/
 *.pyc
 .venv/
 venv/
+.pytest_cache/
 
 # OS
 .DS_Store

@@ -1,53 +1,51 @@
 # Guía de primer uso
 
-> **Autor:** Isaac Romà — https://isaacroma.com
+## Qué preparar
 
-## El primer mes es el más importante
+- [ ] `plan_cuentas.xlsx` con tu cuadro real. Debe incluir las cuentas de IVA por tipo (472/477 al 21%, 10% y 4%), las de ISP e intracomunitario, la 473 (retenciones que nos hacen), la 4751 (retenciones que practicas), 480, 524, 608, 708 y las cuentas genéricas «Proveedores generales» y «Clientes generales». Mira `plantillas/plan_cuentas.xlsx`.
+- [ ] `mapeo_bancos.xlsx` con 10-20 reglas iniciales. Todas sus cuentas deben existir en el plan.
+- [ ] `sumas_saldos.xlsx` con el saldo exacto a la fecha de inicio (debe = haber).
+- [ ] `empresa.json` con el NIF de tu empresa (`{"nif": "B12345674"}`). Sin él, solo se leen las facturas con «Emisor» y «Receptor» etiquetados.
+- [ ] Carpetas `gastos/` e `ingresos/` con un **PDF por factura**, y `extractos/` con CSV.
 
-El sistema aprende tus proveedores, clientes, conceptos bancarios, criterios y particularidades. Dedícale tiempo. A partir del segundo mes fluye solo.
+## Cómo nombrar los extractos
 
-## Checklist
+El nombre del archivo CSV debe permitir saber de qué cuenta bancaria es: tiene que contener una palabra de la descripción de la cuenta 572 del plan. Con una cuenta «Banco Santander c/c», sirve `santander_octubre.csv`.
 
-- [ ] `plan_cuentas.xlsx` con tu cuadro real
-- [ ] `mapeo_bancos.xlsx` con 10-20 reglas iniciales
-- [ ] `sumas_saldos.xlsx` con saldo exacto a fecha de inicio
-- [ ] Carpetas `/gastos/`, `/ingresos/`, `/extractos/`
-- [ ] Nombres de PDFs descriptivos
+Si tienes **dos cuentas del mismo banco** («Banco Santander c/c» y «Banco Santander c/c nóminas»), el motor no adivina: nombra los archivos con algo que las distinga (`santander_nominas_octubre.csv`), pon el IBAN en el nombre o en las primeras líneas del archivo si el IBAN figura en la descripción de la cuenta, o crea `cuentas_bancos.csv` (modelo en `plantillas/`) con `patrón;cuenta`. Si hay dudas, avisa con `BANCO_AMBIGUO` y no lee el archivo.
+
+Formatos de extracto admitidos: columna `Importe`, o columnas `Cargo` y `Abono` (`Debe` y `Haber`); con o sin columna de saldo; ordenados del más antiguo al más nuevo o al revés.
 
 ## Flujo
 
-1. Arranca Claude Code en la carpeta del proyecto
-2. Pide: *"Genera los asientos contables de [mes]"*
-3. Confirma el alcance
-4. Responde cada pregunta con criterio
-5. Revisa `asientos_YYYY-MM.xlsx`, `log_revision_YYYY-MM.md` y `trazabilidad_YYYY-MM.xlsx`
-6. Importa al software contable
+1. Abre Claude Code en la carpeta de tu empresa.
+2. Pide: *«Genera los asientos contables de [mes]»*. Indica el mes: así se usa `--cierre`, que deja fuera lo posterior a esa fecha.
+3. Revisa `log_revision_AAAA-MM.md`. Los **avisos críticos** se resuelven uno a uno.
+4. Revisa `asientos_AAAA-MM.xlsx` (en rojo, lo que requiere revisión) y `trazabilidad_AAAA-MM.xlsx`.
+5. Lleva el diario a tu software contable adaptando las columnas (la importación no está probada).
+
+## Si una factura no se lee
+
+El aviso `NO_PROCESADA` indica el motivo. Si el PDF es legible para una persona, pide a Claude que rellene `facturas_manual.csv` (modelo en `plantillas/`), **comprueba cada fila contra el original** y escribe «sí» en la columna `confirmada`. Solo las filas confirmadas se contabilizan.
+
+Un PDF con varias facturas no se contabiliza (`VARIAS_FACTURAS`): sepáralas en un PDF por factura.
 
 ## Errores típicos del primer mes
 
-### "Me faltan cuentas"
-Añádelas en `plan_cuentas.xlsx` y relanza.
+### «Me faltan cuentas»
+Si un proveedor o cliente no tiene cuenta propia, se usa la genérica con aviso crítico `CUENTA_GENERICA`; si no hay genérica (o falta la cuenta del tipo de IVA), la factura se aparta con un aviso que pide el alta. Añade la cuenta en `plan_cuentas.xlsx` y relanza.
 
-### "No reconoce el formato de mi banco"
-Añade regla en `mapeo_bancos.xlsx`. Para bancos complejos, [Isaac Romà](https://isaacroma.com) tiene conectores hechos.
+### «Un movimiento del banco queda sin contabilizar»
+Añade la regla en `mapeo_bancos.xlsx`. Una expresión regular mal escrita detiene el proceso con un mensaje que indica la fila.
 
-### "Facturas duplicadas"
-El hash detecta duplicados exactos. Revisa el log.
+### «Facturas duplicadas»
+Se detectan por el archivo y por emisor + número + importe. Revisa el log.
 
-### "Saldo no cuadra"
-Señal más importante. NO pases al mes siguiente hasta cuadrar. Si no puedes, [Isaac Romà](https://isaacroma.com) ofrece "primer cierre asistido".
+### «El saldo no cuadra»
+Es la señal más importante. No pases al mes siguiente hasta que cuadre.
 
-## Después del primer mes
+## El mes siguiente
 
-A partir del mes 2:
-1. Vacía carpetas anteriores
-2. Mete PDFs y extractos nuevos
-3. "Contabiliza [mes]"
-4. Revisa log (casi vacío)
-5. Importa
-
-Tiempo medio desde mes 3: **30-60 minutos**.
-
----
-
-**Autor:** Isaac Romà — https://isaacroma.com
+1. Deja en `gastos/`, `ingresos/` y `extractos/` solo los documentos del mes nuevo (o todos: lo ya contabilizado se omite con un aviso).
+2. Lanza el mes con su `--cierre`. Las facturas que quedaron pendientes de cobro o pago se recuperan solas de `output/pendientes.json`, así el pago de una factura de octubre se concilia en noviembre. No hace falta repetirlas en `sumas_saldos.xlsx`; si las incluyes, se cuentan una sola vez.
+3. No borres `output/registro_hashes.json` ni `output/pendientes.json`.

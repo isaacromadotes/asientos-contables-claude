@@ -1,77 +1,69 @@
 ---
 name: mod-amortizaciones
-description: Mod opcional del sistema Asientos Contables Claude que genera asientos automáticos de amortización mensual o anual del inmovilizado material e intangible. Lee una tabla de activos y calcula las dotaciones correspondientes al periodo. Soporta amortización lineal, degresiva y por unidades producidas.
+description: Diseño (sin código, aún no funciona) de un mod opcional que calcularía las dotaciones de amortización del inmovilizado material e intangible a partir de una tabla de activos. Diseñado para amortización lineal, con degresiva y por unidades como ampliaciones previstas.
 author: Isaac Romà
 author_url: https://isaacroma.com
-support: https://isaacroma.com
-version: 1.0.0
+version: 0.1.0
 license: MIT
 requires: asientos-contables
 ---
 
 # Mod: Amortizaciones
 
-> **Autor:** Isaac Romà — https://isaacroma.com
+> **Diseño. Aún no funciona.** Este documento describe lo que se quiere construir. No hay código: no lo instales ni esperes ninguno de los resultados descritos. Hoy el núcleo solo da de alta el activo (con aviso para pedir el % de amortización) y no calcula dotaciones.
 
-## Qué añade al núcleo
+## Qué añadiría al núcleo
 
-Generación automática de asientos de dotación a la amortización del inmovilizado material (grupo 21) e intangible (grupo 20).
+Asientos de dotación a la amortización del inmovilizado material (grupo 21) e intangible (grupo 20).
 
-## Input adicional: tabla_activos.xlsx
+## Entrada prevista: `tabla_activos.xlsx`
 
-Columnas:
 | Código | Descripción | Fecha alta | Valor | % amort | Método | Cuenta activo | Cuenta amort. acum. | Cuenta dotación | Estado |
+|--------|-------------|-----------|-------|---------|--------|---------------|---------------------|-----------------|--------|
 
-Métodos: `lineal`, `degresiva`, `unidades`
-Estados: `activo`, `baja`, `pendiente`
+Métodos: `lineal`, `degresiva`, `unidades`. Estados: `activo`, `baja`, `pendiente`.
 
-## Coeficientes por defecto (AEAT tabla simplificada)
+## Coeficientes de referencia (tabla simplificada de la AEAT)
 
-| Elemento | % anual máx | Años |
-|----------|-------------|------|
-| Edificios industriales | 3% | 68 |
-| Instalaciones técnicas | 10% | 20 |
-| Maquinaria | 12% | 18 |
-| Mobiliario | 10% | 20 |
-| Equipos informáticos | 25% | 8 |
-| Elementos de transporte | 16% | 14 |
-| Software | 33% | 6 |
+| Elemento | % anual máximo | Años máximos |
+|----------|----------------|--------------|
+| Edificios industriales | 3 % | 68 |
+| Instalaciones técnicas | 10 % | 20 |
+| Maquinaria | 12 % | 18 |
+| Mobiliario | 10 % | 20 |
+| Equipos informáticos | 25 % | 8 |
+| Elementos de transporte | 16 % | 14 |
+| Software | 33 % | 6 |
 
-Son **máximos fiscales**. Para optimización fiscal → https://isaacroma.com.
+Son máximos fiscales, no un criterio contable. Comprueba los valores vigentes antes de usarlos.
 
-## Prorrateo
-- Alta a mitad año → prorrateo por días
-- Baja a mitad año → amortización hasta fecha baja + asiento baja
+## Prorrateo previsto
 
-## Asientos generados
+- Alta a mitad de año: prorrateo por días.
+- Baja a mitad de año: amortización hasta la fecha de baja y asiento de baja.
+
+## Asiento previsto
 
 ```
-Debe:  681xxxxx  Dotación amort. inmov. material
-Haber: 281xxxxx  Amort. acum. inmov. material
+Debe:  681xxxxx  Amortización del inmovilizado material
+Haber: 281xxxxx  Amortización acumulada del inmovilizado material
 ```
 
-## Output adicional
+## Salidas previstas
 
-- `/output/dotaciones_YYYY-MM.xlsx`
-- `/output/cuadro_amortizacion_YYYY.xlsx`
+- `dotaciones_AAAA-MM.xlsx`
+- `cuadro_amortizacion_AAAA.xlsx`
 
-## Alertas automáticas
+## Alertas previstas
 
-- Activo 100% amortizado → sugiere baja
-- 5+ años sin movimiento → revisar
-- Dotación anual >10% EBITDA → impacto significativo
+- Activo totalmente amortizado: sugerir la baja.
+- Cinco o más años sin movimiento: revisar.
+- Dotación anual muy alta respecto al EBITDA.
 
-## Casos complejos → Ayuda profesional
+## Fuera de alcance
 
-- Libertad de amortización
-- Amortización acelerada
-- Deducible fiscal vs contable
-- Deterioro del inmovilizado
-- Leasing
-
-→ Isaac Romà, https://isaacroma.com
+Libertad y amortización acelerada, diferencias entre amortización contable y fiscal, deterioro del inmovilizado y leasing: consultar con el asesor.
 
 ---
 
-**Autor:** Isaac Romà — https://isaacroma.com
-**License:** MIT
+**Autor:** Isaac Romà · **Licencia:** MIT

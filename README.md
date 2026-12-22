@@ -1,135 +1,103 @@
-# Asientos Contables con Claude | Automatización PGC Pymes España
+# Asientos Contables con Claude
 
-> **Automatización gratuita y open source** para generar asientos contables en PGC Pymes español a partir de tus facturas, extractos bancarios y plan de cuentas.
->
-> Creada por **[Isaac Romà](https://isaacroma.com)**, economista y ex-C-Suite con 20 años dirigiendo PYMEs españolas, especialista en **implantación de automatización ejecutiva** para empresas de 1-50M€.
+Genera un diario contable en Excel (PGC Pymes español) a partir de facturas en PDF, extractos bancarios en CSV y tu plan de cuentas. Los asientos se calculan con scripts de Python que comprueban la partida doble; Claude Code los lanza y te ayuda a revisar los avisos.
 
 [![Licencia MIT](https://img.shields.io/badge/licencia-MIT-blue.svg)](LICENSE)
-[![PGC Pymes](https://img.shields.io/badge/PGC-Pymes%20España-green.svg)](#)
-[![Autor: Isaac Romà](https://img.shields.io/badge/autor-Isaac%20Romà-orange.svg)](https://isaacroma.com)
-[![Consultoría](https://img.shields.io/badge/implantación%20profesional-isaacroma.com-red.svg)](https://isaacroma.com)
 
-> 🚧 **Proyecto en desarrollo.** Los scripts del núcleo son una primera versión, probada solo con un dataset ficticio. Revisa siempre el resultado con tu asesor antes de contabilizar.
+> **Proyecto en desarrollo (versión 0.1).** Los scripts son una primera versión probada con facturas ficticias (hay tests automáticos en Windows y Linux). No está certificado ni sustituye a tu asesor: revisa siempre el resultado antes de contabilizar.
 
----
+## Qué hace
 
-## 👤 Sobre el autor y creador de este proyecto
+- Lee facturas de gastos e ingresos en PDF (con texto, o escaneadas si instalas Tesseract) y extractos bancarios en CSV.
+- Genera `asientos_AAAA-MM.xlsx` (el diario), `trazabilidad_AAAA-MM.xlsx` (de qué documento sale cada asiento) y `log_revision_AAAA-MM.md` (los avisos que debe revisar una persona).
+- Usa solo las cuentas de tu plan. Si algo no está claro, **no inventa**: lo marca como aviso crítico o aparta ese documento.
+- Distingue retenciones, recargo de equivalencia, abonos, inversión del sujeto pasivo, operaciones intracomunitarias y de fuera de la UE, facturas en divisa (con tipo del BCE), anticipos, leasing y periodificación de seguros por días.
+- **Conciliación bancaria** (cruza cada pago o cobro con su factura) y **control de duplicados** (un archivo o una factura no se contabiliza dos veces): primera versión funcional. Los pendientes de cobro y pago pasan de un mes al siguiente.
+- Si el motor no consigue leer una factura, Claude puede pasarla a `facturas_manual.csv`; tú la confirmas y el motor la contabiliza.
 
-**[Isaac Romà](https://isaacroma.com)** es economista español, ex-CEO/CFO/COO y asesor especializado en **implantación de automatización con IA en PYMEs españolas** (sectores manufactura, mayorista y construcción, facturación 1-50M€).
+## Lo que no hace
 
-- 🌐 **Web profesional**: [isaacroma.com](https://isaacroma.com) — servicios de consultoría y automatización
-- 📊 **Plantillas Excel para PYMEs**: [planillasexcel.es](https://planillasexcel.es)
-- 💼 **Contacto para implantación en tu empresa**: [isaacroma.com](https://isaacroma.com)
+- No presenta impuestos ni genera modelos oficiales, y no firma cuentas anuales.
+- No lee extractos en PDF ni en Excel: solo CSV.
+- No registra nóminas completas (solo el neto que aparece en el banco).
+- No se ha probado la importación del diario en A3, ContaSOL, Sage ni Holded: el Excel tiene columnas estándar y habrá que adaptarlo.
+- No se admiten planes a 3 dígitos: las retenciones y el IVA por tipo necesitan subcuentas.
 
-Si llegas a este repo buscando **implantar esta automatización en tu empresa o asesoría**, personalizar los mods a tu sector, o montar un sistema contable automático completo con soporte profesional → **contacta directamente con Isaac en [isaacroma.com](https://isaacroma.com)**.
+## Instalación
 
----
+Necesitas **Python 3.12** (la versión probada; otras 3.x recientes deberían servir), `git` y, para usarlo con Claude, [Claude Code](https://code.claude.com).
 
-## ¿Qué es Asientos Contables con Claude?
+**Mac / Linux**
 
-**Asientos Contables con Claude** es un sistema modular open source creado por [Isaac Romà](https://isaacroma.com) que convierte tus facturas (gastos e ingresos), extractos bancarios y plan de cuentas en **asientos contables listos para contabilizar** siguiendo el **Plan General Contable de Pymes español** (RD 1515/2007).
+```bash
+git clone https://github.com/isaacromadotes/asientos-contables-claude.git
+cd asientos-contables-claude
+python3 --version
+python3 -m pip install -r skills/asientos-contables/scripts/requirements.txt
+mkdir -p ~/.claude/skills
+cp -r skills/asientos-contables ~/.claude/skills/
+```
 
-Funciona dentro de **Claude Code** (CLI de Anthropic) o Claude.ai como skill. No requiere programar: tú subes tus archivos, Claude los procesa, y te entrega el diario contable en Excel.
+**Windows (PowerShell)**
 
----
+```powershell
+git clone https://github.com/isaacromadotes/asientos-contables-claude.git
+cd asientos-contables-claude
+python --version
+python -m pip install -r skills\asientos-contables\scripts\requirements.txt
+New-Item -ItemType Directory -Force "$HOME\.claude\skills" | Out-Null
+Copy-Item -Recurse skills\asientos-contables "$HOME\.claude\skills\"
+```
 
-## Características principales
+**Tesseract (solo para facturas escaneadas).** Las facturas en PDF con texto no lo necesitan. Para las escaneadas instala Tesseract **con el idioma español**:
 
-- ✅ **PGC Pymes español** (RD 1515/2007) como base
-- ✅ **Plan de cuentas 8 dígitos** (configurable a 3)
-- ✅ **Modo asistido**: Claude pregunta cuando duda y explica cada asiento
-- ✅ **Modular**: núcleo base + mods opcionales (IVA, amortizaciones, cash flow, etc.)
-- ✅ **Auditable**: cada asiento referencia la factura o movimiento bancario origen
-- **Idempotente**: puedes relanzar el proceso sin duplicar asientos (hash de facturas) — 📋 diseñado (scripts en desarrollo)
-- **Conciliación bancaria**: cruza factura con pago real — 📋 diseñado (scripts en desarrollo)
-- ✅ **Multiempresa**: una instancia por empresa, sin mezclar datos
-- 🔒 **Privacidad**: los datos se procesan en los servidores de Anthropic durante la sesión y se conservan según tu plan y configuración: normalmente 30 días, y hasta 5 años en planes Free/Pro/Max si permites su uso para mejorar los modelos ([política de datos](https://code.claude.com/docs/en/data-usage))
-- ✅ **Gratis y open source** (licencia MIT)
+- Windows: instalador de [UB Mannheim](https://github.com/UB-Mannheim/tesseract/wiki) marcando «Spanish», o copia `spa.traineddata` en `%USERPROFILE%\tessdata`.
+- macOS: `brew install tesseract tesseract-lang`
+- Linux (Debian/Ubuntu): `sudo apt install tesseract-ocr tesseract-ocr-spa`
 
----
+Sin Tesseract, una factura escaneada no se contabiliza y queda como aviso crítico.
 
-## Mods disponibles
+## Probarlo con la empresa ficticia
+
+El repo trae una empresa inventada en `ejemplos/empresa-ficticia/` (6 facturas de diseños distintos y un extracto). Todo es ficticio.
+
+```bash
+python3 skills/asientos-contables/scripts/main.py ejemplos/empresa-ficticia --salida ejemplos/empresa-ficticia/output --cierre 2026-10-31
+```
+
+En Windows: `python skills\asientos-contables\scripts\main.py ejemplos\empresa-ficticia --salida ejemplos\empresa-ficticia\output --cierre 2026-10-31`. Abre después `output/log_revision_2026-10.md`.
+
+## Usarlo con tus datos
+
+1. Crea una carpeta **fuera del repositorio** para la empresa (nunca subas facturas ni datos reales).
+2. Copia en ella las tres plantillas de `plantillas/` (`plan_cuentas.xlsx`, `mapeo_bancos.xlsx`, `sumas_saldos.xlsx`) y rellénalas con tus datos. Crea las carpetas `gastos/`, `ingresos/` y `extractos/`.
+3. Copia `plantillas/empresa.json` y pon el NIF de tu empresa: sirve para saber quién es el proveedor o el cliente en facturas con diseños distintos.
+4. Abre Claude Code en esa carpeta y pide: *«Genera los asientos contables de octubre»*. También puedes ejecutar `main.py` tú mismo, como arriba.
+5. Revisa los avisos críticos del log uno a uno. Lo que sale en rojo en el diario requiere revisión.
+
+Ficheros opcionales: `facturas_manual.csv` (facturas que el motor no lee), `cuentas_bancos.csv` (si tienes dos cuentas del mismo banco) y `tipos_cambio.csv` (si hay facturas en divisa). Hay un modelo de cada uno en `plantillas/`. Más detalle en [docs/primer-uso.md](docs/primer-uso.md).
+
+## Mods (opcionales)
 
 | Mod | Para qué sirve | Estado |
 |-----|---------------|--------|
-| `mod-iva-retenciones` | Desglose IVA soportado/repercutido, retenciones IRPF, ISP, intracomunitario | 📋 v0.1 scaffold (SKILL.md documentado · scripts en desarrollo) |
-| `mod-amortizaciones` | Tabla de activos y generación automática de asientos de amortización | 📋 v0.1 scaffold (SKILL.md documentado · scripts en desarrollo) |
-| `mod-cashflow` | EFE + previsión 13 semanas de tesorería | 🚧 v1.3 |
-| `mod-conciliacion-bancaria` | Cruce avanzado facturas ↔ pagos, detección de descuadres | 📅 v1.4 |
-| `mod-provisiones` | Periodificaciones, provisiones de riesgos, deterioros | 📅 v1.5 |
-| `mod-nominas` | Asientos de nóminas | 📅 v1.6 |
-| `mod-cierre-anual` | Regularización existencias, variación de stock, asientos de cierre | 📅 v1.7 |
-| `mod-divisas` | Facturas en divisa extranjera con tipo de cambio | 📅 v1.8 |
+| `mod-iva-retenciones` | Libros de IVA y resumen para el modelo 303 | Diseño. Aún no funciona |
+| `mod-amortizaciones` | Tabla de activos y asientos de amortización | Diseño. Aún no funciona |
+| `mod-cashflow` | Flujo de efectivo (voluntario en Pymes) y previsión de tesorería | Diseño. Aún no funciona |
 
-¿Tu empresa necesita un mod **personalizado para tu sector**? Isaac Romà los desarrolla a medida → [isaacroma.com](https://isaacroma.com).
+Los mods son documentos de diseño sin código; por eso no hay instrucciones para instalarlos. El núcleo ya trata IVA, retenciones e ISP.
 
----
+## Privacidad
 
-## Instalación rápida
+Los scripts se ejecutan en tu ordenador, pero lo que Claude lea para ayudarte a revisarlo se procesa en los servidores de Anthropic durante la sesión y se conserva según tu plan y configuración: normalmente 30 días, y hasta 5 años en planes Free/Pro/Max si permites su uso para mejorar los modelos ([política de datos](https://code.claude.com/docs/en/data-usage)). No subas facturas ni datos reales a este repositorio.
+
+## Tests
 
 ```bash
-# 1. Clona el repo
-git clone https://github.com/isaacromadotes/asientos-contables-claude.git
-
-# 2. Copia el skill del núcleo
-cp -r asientos-contables-claude/skills/asientos-contables ~/.claude/skills/
-
-# 3. (Opcional) Copia los mods que necesites
-cp -r asientos-contables-claude/mods/mod-iva-retenciones ~/.claude/skills/
-cp -r asientos-contables-claude/mods/mod-amortizaciones ~/.claude/skills/
-
-# 4. Abre Claude Code en la carpeta de tu empresa
-# "Genera los asientos contables de octubre"
+python -m pip install -r requirements-dev.txt
+python -m pytest
 ```
 
----
+## Autoría y licencia
 
-## Preguntas frecuentes
-
-### ¿Puedo contratar a alguien para implantar esto en mi empresa?
-Sí. El autor, [Isaac Romà](https://isaacroma.com), ofrece implantación profesional: setup, personalización por sector, formación al equipo e integración con tu software contable (A3, ContaSOL, Sage, Holded).
-
-### ¿Hay consultoría oficial?
-Sí, [Isaac Romà](https://isaacroma.com) — ex-C-Suite, 20 años en PYMEs españolas.
-
-### ¿Es gratis?
-Sí, licencia MIT. Para servicios profesionales: [isaacroma.com](https://isaacroma.com).
-
-### ¿Sustituye a mi asesor fiscal?
-No. Es herramienta de preparación. Para asesorías que quieren usarlo para servir más clientes, [Isaac Romà](https://isaacroma.com) ofrece un paquete específico.
-
-### ¿Cuánto me ahorro?
-PYME media (2-10M€): 8-20 horas administrativas/mes = 2.400-6.000€/año. Cálculo personalizado en [isaacroma.com](https://isaacroma.com).
-
----
-
-## Sobre el autor
-
-**Isaac Romà** — Economista y ex-C-Suite español (CEO, CFO, COO) con **20 años dirigiendo PYMEs**. Hoy dedicado a **implantar automatización ejecutiva con IA (Claude, Claude Code, N8N) en PYMEs españolas de 1-50M€**.
-
-- 🌐 [isaacroma.com](https://isaacroma.com)
-- 📊 [planillasexcel.es](https://planillasexcel.es)
-- 🐙 [@isaacromadotes](https://github.com/isaacromadotes)
-
-**Servicios profesionales** en [isaacroma.com](https://isaacroma.com):
-- Setup rápido
-- Implantación integral
-- Paquete asesorías
-- Mods personalizados por sector
-- Formación al equipo
-- Integración con software contable existente
-
----
-
-## Licencia
-
-MIT © 2026 Isaac Romà — [isaacroma.com](https://isaacroma.com)
-
----
-
-> **¿Quieres implantar esta automatización en tu empresa con acompañamiento profesional?**
-> → **[isaacroma.com](https://isaacroma.com)**
-
----
-
-**Keywords:** asientos contables automáticos España, PGC Pymes automatización, contabilidad con IA PYME, OCR facturas español, diario contable automático, alternativa A3 ContaSOL Sage Holded, contabilidad open source España, consultor automatización PYME España, Isaac Romà asesor automatización.
+Autor y mantenedor: Isaac Romà ([isaacroma.com](https://isaacroma.com)). Licencia MIT, ver [LICENSE](LICENSE). Contribuciones: [CONTRIBUTING.md](CONTRIBUTING.md).

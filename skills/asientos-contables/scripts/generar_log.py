@@ -12,6 +12,9 @@ def escribir_log(ruta, periodo, avisos, asientos, bancos, conteo):
          f"- Asientos: {len(asientos)} · Debe {euros(debe)} · Haber {euros(haber)}",
          f"- Avisos: {len(crit)} críticos, {len(info)} informativos", "", "## Bancos", ""]
     for banco, extracto, libro in bancos:
+        if extracto is None:
+            l.append(f"- {banco}: sin saldo en el extracto · contable {euros(libro)} · no se puede comprobar contra el banco")
+            continue
         dif = libro - extracto
         l.append(f"- {banco}: extracto {euros(extracto)} · contable {euros(libro)} · " + ("cuadra" if not dif else f"DIFERENCIA {euros(dif)}"))
     for titulo, grupo in (("Avisos críticos", crit), ("Informativos", info)):

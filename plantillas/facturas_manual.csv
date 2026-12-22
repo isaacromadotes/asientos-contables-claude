@@ -1,0 +1,4 @@
+tipo;fichero;numero;fecha;tercero;nif;concepto;base;tipo_iva;cuota_iva;retencion_pct;retencion;recargo;suplidos;total;moneda;rectificativa;confirmada;notas
+# Una fila por factura (si tiene varios tipos de IVA, una fila por tipo con el mismo número y tercero). Las líneas que empiezan por # se ignoran.
+# tipo: gasto o ingreso · fecha: DD/MM/AAAA · importes en formato español (1.234,56) · rectificativa: sí/no
+# confirmada: déjala vacía hasta que hayas comprobado la fila contra la factura original; solo las filas con «sí» se contabilizan.

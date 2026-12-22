@@ -1,5 +1,6 @@
 """Cruza movimientos bancarios con facturas y genera sus asientos."""
 import re
+from pathlib import Path
 from collections import defaultdict
 from dataclasses import dataclass, field
 
@@ -23,6 +24,7 @@ class Partida:
     ivas: list = field(default_factory=list)  # (cuenta 477, cuota)
     texto: str = ""
     apertura: bool = False
+    arrastrada: bool = False  # viene de pendientes.json (factura de un mes anterior aún sin cobrar o pagar)
     pagos: list = field(default_factory=list)
 
     @property
@@ -36,8 +38,17 @@ def leer_mapeo(ruta):
     cab = filas[0]
     ic, it, ip = columna(cab, "concepto"), columna(cab, "tipo"), columna(cab, "prioridad")
     icta, icon = columna(cab, "cuenta"), columna(cab, "contrapartida")
-    reglas = [(int(f[ip] or 99), re.compile(str(f[ic]).strip("| "), re.I), norm(f[it]),
-               re.findall(r"\d{3,}", f"{f[icta]} {f[icon]}")) for f in filas[1:] if f[ic]]
+    reglas = []
+    for n, f in enumerate(filas[1:], 2):
+        if not f[ic]:
+            continue
+        patron = str(f[ic]).strip("| ")
+        try:
+            regla = re.compile(patron, re.I)
+        except re.error as e:
+            raise SystemExit(f"{Path(ruta).name}, regla de la fila {n}: «{patron}» no es una expresión regular válida ({e}). "
+                             "Revisa los paréntesis y los símbolos como + * ? [ ] y corrígela.") from None
+        reglas.append((int(f[ip] or 99), regla, norm(f[it]), re.findall(r"\d{3,}", f"{f[icta]} {f[icon]}")))
     return sorted(reglas, key=lambda r: r[0])
 
 
@@ -46,8 +57,15 @@ def leer_apertura(ruta):
     cab = filas[0]
     ic, idesc = columna(cab, "codigo"), columna(cab, "descripcion")
     idb, ih = columna(cab, "saldo deudor", "debe"), columna(cab, "saldo acreedor", "haber")
-    return [(str(f[ic]).strip(), str(f[idesc]), importe(f[idb]) - importe(f[ih]))
-            for f in filas[1:] if re.fullmatch(r"\d{3,}", str(f[ic]).strip())]
+    saldos = []
+    for n, f in enumerate(filas[1:], 2):
+        if not re.fullmatch(r"\d{3,}", str(f[ic]).strip()):
+            continue
+        try:
+            saldos.append((str(f[ic]).strip(), str(f[idesc]), importe(f[idb]) - importe(f[ih])))
+        except ValueError as e:
+            raise SystemExit(f"{Path(ruta).name}, cuenta {str(f[ic]).strip()}: {e}. Corrige el importe y relanza.") from None
+    return saldos
 
 
 class Conciliador:
@@ -60,12 +78,16 @@ class Conciliador:
     def avisa(self, tipo, doc, texto, critico=False):
         self.avisos.append(Aviso(tipo, doc, texto, critico))
 
-    def carga(self, facturas, asientos):
+    def carga(self, facturas, asientos, arrastradas=()):
         for f, a in zip(facturas, asientos):
             pref = ("400", "410") if f.tipo == "gasto" else ("430",)
             cuenta = next(c for c, *_ in a.lineas if c.startswith(pref))
             self.partidas.append(Partida(f.numero, f.tercero, f.tipo, cuenta, f.total, f.total, f.moneda, f.total_divisa,
                                          [(c, h - d) for c, d, h in a.lineas if c.startswith("477")], f.texto))
+        self.partidas.extend(arrastradas)
+        if arrastradas:
+            self.avisa("PENDIENTE_ARRASTRADO", f"{len(arrastradas)} facturas", "Pendientes de cobro o pago del mes anterior (pendientes.json): "
+                       + "; ".join(f"{p.numero} {p.tercero} {euros(p.pendiente)}" for p in arrastradas) + ".")
         repetidas = []
         for cuenta, desc, saldo in self.apertura:
             if not cuenta.startswith(("400", "410", "430")) or not saldo:
@@ -73,6 +95,11 @@ class Conciliador:
             refs = re.findall(r"\d{3,}", desc)
             igual = next((p for p in self.partidas if p.cuenta == cuenta and
                           (p.total == abs(saldo) or p.ref in [r.lstrip("0") for r in refs])), None)
+            if igual and igual.arrastrada:  # el mismo saldo viene en sumas_saldos.xlsx: se cuenta una sola vez
+                if igual.pendiente != abs(saldo):
+                    self.avisa("APERTURA_DIFIERE", igual.numero, f"{igual.tercero}: en sumas_saldos.xlsx quedan {euros(abs(saldo))} y el mes anterior "
+                               f"dejó {euros(igual.pendiente)} pendientes. Se usa el importe del mes anterior; revisar.", True)
+                continue
             if igual:
                 nota = "" if igual.total == abs(saldo) else f", aunque la factura es de {euros(igual.total)}"
                 repetidas.append(f"{igual.numero} ({euros(abs(saldo))} en {cuenta}{nota})")
@@ -238,7 +265,8 @@ class Conciliador:
             self.avisa("COBRO_PARCIAL" if cobro else "PAGO_PARCIAL", p.numero, f"{p.tercero}: {euros(imp)} de {euros(p.total)}. Quedan {euros(dif)}.")
         else:
             a.dudoso = True
-            self.avisa("EXCESO", p.numero, f"{p.tercero}: con este movimiento suman {euros(previo + imp)} y la factura es de {euros(p.total)}. Sobran {euros(-dif)}.")
+            self.avisa("EXCESO", p.numero, f"{p.tercero}: con este movimiento suman {euros(previo + imp)} y la factura es de {euros(p.total)}. Sobran {euros(-dif)}. "
+                       "Posible pago duplicado: reclamar la devolución.", True)
         return cierra((cuenta, imp))
 
     def pendientes(self, cierre):
@@ -263,5 +291,5 @@ def cuadre_bancos(movs, asientos, apertura):
     for cuenta in dict.fromkeys(m.cuenta for m in movs):
         ultimos = [m for m in movs if m.cuenta == cuenta]
         libro = ini[cuenta] + sum((d - h for a in asientos for c, d, h in a.lineas if c == cuenta), CERO)
-        salida.append((ultimos[-1].banco, ultimos[-1].saldo, libro))
+        salida.append((ultimos[-1].banco, ultimos[-1].saldo, libro))  # saldo None si el extracto no trae saldo
     return salida

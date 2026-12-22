@@ -1,0 +1,4 @@
+patron;cuenta
+# Solo hace falta si tienes dos cuentas del mismo banco. «patron» es un trozo del IBAN o del nombre del archivo del extracto;
+# «cuenta» es la 572 del plan_cuentas.xlsx. Ejemplo (borra el # para usarlo):
+# ES9121000418450200051332;57200003
