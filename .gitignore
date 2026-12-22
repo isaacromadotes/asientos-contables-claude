@@ -1,0 +1,25 @@
+# Datos sensibles del usuario
+input/
+output/*.xlsx
+output/*.md
+!output/.gitkeep
+
+# Facturas y extractos reales (solo en la raíz; ejemplos/ sí se sube)
+/gastos/
+/ingresos/
+/extractos/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Editores
+.vscode/
+.idea/
+*.swp
