@@ -72,6 +72,8 @@ def procesar(datos, salida, cierre=None):
         elif a:
             contabilizados.append(a)
             registrados.append(m)
+        elif m.hash in con.reflejados:  # la otra mitad de un traspaso entre bancos propios
+            registrados.append(m)
     con.pendientes(cierre)
     if any("nomina" in norm(m.concepto) for m in movs):
         avisos.append(Aviso("NOMINAS_NETAS", "nóminas", "Solo se registra el neto pagado; faltan bruto, IRPF y Seguridad Social de las nóminas."))

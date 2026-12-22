@@ -54,7 +54,7 @@ class Conciliador:
     def __init__(self, plan, mapeo, apertura, avisos, cambios):
         self.cambios, self.anomalas = cambios, []
         self.plan, self.mapeo, self.avisos = plan, mapeo, avisos
-        self.partidas, self.comisiones, self.traspasos = [], [], []
+        self.partidas, self.comisiones, self.traspasos, self.reflejados = [], [], [], []
         self.apertura = apertura
 
     def avisa(self, tipo, doc, texto, critico=False):
@@ -169,6 +169,7 @@ class Conciliador:
         espejo = next((x for x in movs if x.cuenta == otro and x.importe == -m.importe and abs((x.fecha - m.fecha).days) <= DIAS_TRASPASO), None)
         if espejo:
             if espejo.hash in self.traspasos:
+                self.reflejados.append(m.hash)
                 return None  # ya contabilizado desde el otro banco
             self.traspasos.append(m.hash)
         else:

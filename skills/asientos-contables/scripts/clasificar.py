@@ -117,12 +117,14 @@ class Clasificador:
 
         m = re.search(r"recuperacion (?:del )?coste\s*([\d.,]+).*?carga financiera\s*([\d.,]+)", f.texto)
         if "leasing" in f.texto:
+            # La cuota paga deuda a corto plazo; la 174 solo si el plan no tiene 524
+            corto = "524" if self.plan.busca("524")[0] else "174"
             if m and (partes := [redondea(x.rstrip(".,").replace(".", "").replace(",", ".")) for x in m.groups()]) and sum(partes) == f.base:
-                a.linea(self.cuenta(f, ("174", "524"), "arrendamiento", "leasing"), partes[0])
+                a.linea(self.cuenta(f, corto, "arrendamiento", "leasing"), partes[0])
                 a.linea(self.cuenta(f, "662", "interes"), partes[1])
                 self.avisa("LEASING", f, f"cuota desglosada en {euros(partes[0])} de principal y {euros(partes[1])} de intereses. ¿Correcto?", True)
             else:
-                a.linea(self.cuenta(f, ("174", "524"), "arrendamiento", "leasing"), gasto)
+                a.linea(self.cuenta(f, corto, "arrendamiento", "leasing"), gasto)
                 self.avisa("LEASING", f, "la factura no desglosa principal e intereses; pedir cuadro de amortización.", True)
         else:
             capital = re.search(r"ampliacion (de )?capital", f.texto)
