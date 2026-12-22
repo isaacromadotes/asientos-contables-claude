@@ -183,7 +183,7 @@ def _valor_vecino(celdas, i, k):
 _N = r"n[ºo°*?'](?![a-záéíóúñ])"  # «nº»; el OCR lo lee a veces como «n*», «n?» o «n'»
 ETIQUETA_NUMERO = re.compile(
     rf"(?<![a-záéíóúñ])(?:factura(?:\s+(?:rectificativa|simplificada))?(?![a-záéíóúñ]|[-/]\w)|abono(?![a-záéíóúñ]|[-/]\w)|ticket(?![a-záéíóúñ]|[-/]\w)|"
-    rf"n[úu]mero(?:\s+de\s+(?:factura|ticket|abono))?(?![a-záéíóúñ])|n[úu]m(?![a-záéíóúñ])|{_N})"
+    rf"invoice\s*(?:number|no\.?|nr\.?|num\.?|#)(?![a-záéíóúñ])|n[úu]mero(?:\s+de\s+(?:factura|ticket|abono))?(?![a-záéíóúñ])|n[úu]m(?![a-záéíóúñ])|{_N})"
     rf"(?:\s*(?:n[úu]mero|n[úu]m|{_N}))?\s*[.:#\-]*\s*", re.I)
 NO_ES_NUMERO = re.compile(r"(?:total|fecha|base|importe|vencim|subtotal|iva|forma|rectifica(?:\s+a)?\s+la)\b")
 
@@ -383,11 +383,11 @@ def recalcula_total(f):
 
 
 def _es_base(n):
-    return bool(re.match(r"(?:base imponible|base imp\b\.?|importe base|total base(?: imponible)?|subtotal|base(?=\s*[:\d€]))", n))
+    return bool(re.match(r"(?:base imponible|base imp\b\.?|importe base|total base(?: imponible)?|subtotal|(?:importe )?neto(?![a-z])(?!\s+a\s+pagar)|base(?=\s*[:\d€]))", n))
 
 
 def _es_total(n):
-    return bool(re.match(r"(total a pagar|importe total|total factura|total general|total)\b", n)) and not re.match(
+    return bool(re.match(r"(total a pagar|neto a pagar|importe total|total factura|total general|total)\b", n)) and not re.match(
         r"total (iva|impuestos?|retenc\w*|cuota\w*|bruto|descuentos?|recargo|suplidos)", n)
 
 
@@ -484,14 +484,14 @@ def leer_factura(ruta, tipo, mi_nif=None):
             fase, base, base_es_subtotal = 2, _ultimo(t), n.startswith("subtotal")
         elif fase == 1:
             concepto.append(IMPORTE.sub("", t).strip())
-        elif (m := re.match(r"(?:cuota\s+)?i\.?v\.?a\.?\s*\(?\s*(?:al\s+)?(\d+(?:[.,]\d+)?)\s*%", n)):
+        elif (m := re.match(r"(?:cuota\s+)?i\.?v\.?a\.?\s*\(?\s*(?:al\s+)?(\d+(?:[.,]\d+)?)\s*%", n) or re.match(r"(\d+(?:[.,]\d+)?)\s*%\s*(?:de\s+)?i\.?v\.?a(?![a-z])", n)):
             valores = _importes(re.sub(r"\d+(?:[.,]\d+)?\s*%", " ", t))  # «(21,00%)» no es un importe
             pct = int(round(float(m.group(1).replace(",", "."))))
             if pct and valores:
                 f.ivas.append((pct, valores[0] if len(valores) > 1 else None, valores[-1]))
             else:
                 notas.append(t)
-        elif re.match(r"retencion|i\.?r\.?p\.?f", n):
+        elif re.match(r"(?:-?\s?\d+(?:[.,]\d+)?\s*%\s*(?:de\s+)?)?(?:retencion|i\.?r\.?p\.?f)", n):
             m = re.search(r"(\d+(?:[.,]\d+)?)\s*%", t)
             f.ret_pct = int(float(m.group(1).replace(",", "."))) if m else None
             f.retencion = abs(_ultimo(t) or CERO)

@@ -18,6 +18,7 @@ Genera un diario contable en Excel (PGC Pymes español) a partir de facturas en 
 ## Lo que no hace
 
 - No presenta impuestos ni genera modelos oficiales, y no firma cuentas anuales.
+- No lee todos los diseños de factura. Las que no entiende las aparta con un aviso y puedes pasarlas a facturas_manual.csv.
 - No lee extractos en PDF ni en Excel: solo CSV.
 - No registra nóminas completas (solo el neto que aparece en el banco).
 - No se ha probado la importación del diario en A3, ContaSOL, Sage ni Holded: el Excel tiene columnas estándar y habrá que adaptarlo.
