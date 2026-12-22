@@ -68,6 +68,8 @@ python3 skills/asientos-contables/scripts/main.py ejemplos/empresa-ficticia --sa
 
 En Windows: `python skills\asientos-contables\scripts\main.py ejemplos\empresa-ficticia --salida ejemplos\empresa-ficticia\output --cierre 2026-10-31`. Abre después `output/log_revision_2026-10.md`.
 
+La última línea debe ser: `11 asientos · 1 avisos críticos · ejemplos\empresa-ficticia\output` (el aviso crítico es `MULTIPLE_IVA` de la factura D-0457, que lleva dos tipos de IVA). En la consola clásica de Windows el símbolo «·» puede verse como «�»: usa Windows Terminal o ejecuta antes `chcp 65001`. Es solo de visualización.
+
 ## Usarlo con tus datos
 
 1. Crea una carpeta **fuera del repositorio** para la empresa (nunca subas facturas ni datos reales).

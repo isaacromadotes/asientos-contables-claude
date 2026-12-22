@@ -92,7 +92,9 @@ Con la empresa ficticia del repo:
 python3 skills/asientos-contables/scripts/main.py ejemplos/empresa-ficticia --salida ejemplos/empresa-ficticia/output --cierre 2026-10-31
 ```
 
-Debe terminar con una línea tipo `N asientos · M avisos críticos` y crear `ejemplos/empresa-ficticia/output/log_revision_2026-10.md`.
+Con la empresa ficticia debe terminar con la línea `11 asientos · 1 avisos críticos · ejemplos\empresa-ficticia\output` (el aviso es `MULTIPLE_IVA` de la factura D-0457) y crear `ejemplos/empresa-ficticia/output/log_revision_2026-10.md`.
+
+**Windows:** en la consola clásica el símbolo «·» puede verse como «�». Usa Windows Terminal o ejecuta antes `chcp 65001`; es solo de visualización y el resultado es el mismo.
 
 ## Soporte
 
