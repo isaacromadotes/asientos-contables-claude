@@ -38,8 +38,8 @@ Funciona dentro de **Claude Code** (CLI de Anthropic) o Claude.ai como skill. No
 - ✅ **Modo asistido**: Claude pregunta cuando duda y explica cada asiento
 - ✅ **Modular**: núcleo base + mods opcionales (IVA, amortizaciones, cash flow, etc.)
 - ✅ **Auditable**: cada asiento referencia la factura o movimiento bancario origen
-- ✅ **Idempotente**: puedes relanzar el proceso sin duplicar asientos (hash de facturas)
-- ✅ **Conciliación bancaria** incorporada: cruza factura con pago real
+- **Idempotente**: puedes relanzar el proceso sin duplicar asientos (hash de facturas) — 📋 diseñado (scripts en desarrollo)
+- **Conciliación bancaria**: cruza factura con pago real — 📋 diseñado (scripts en desarrollo)
 - ✅ **Multiempresa**: una instancia por empresa, sin mezclar datos
 - 🔒 **Privacidad**: los datos se procesan en los servidores de Anthropic durante la sesión y se conservan según tu plan y configuración: normalmente 30 días, y hasta 5 años en planes Free/Pro/Max si permites su uso para mejorar los modelos ([política de datos](https://code.claude.com/docs/en/data-usage))
 - ✅ **Gratis y open source** (licencia MIT)
