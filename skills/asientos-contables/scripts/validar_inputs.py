@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 
 from comun import ignorable
+from leer_facturas import ficheros_manual
 
 BASE = ("plan_cuentas.xlsx", "mapeo_bancos.xlsx", "sumas_saldos.xlsx")
 
@@ -33,7 +34,7 @@ def validar(datos):
         raise SystemExit("Faltan ficheros base: " + ", ".join(faltan))
     n = {c: len([p for p in (datos / c).glob("*") if p.suffix.lower() in ext and not ignorable(p)])
          for c, ext in (("gastos", {".pdf"}), ("ingresos", {".pdf"}), ("extractos", {".csv", ".pdf"}))}
-    hay_manual = (datos / "facturas_manual.csv").exists()
+    hay_manual = bool(ficheros_manual(datos))
     if not sum(n.values()) and not hay_manual:
         otros = [f"{c}/{p.name}" for c in n for p in (datos / c).glob("*") if not ignorable(p)]
         raise SystemExit("No hay facturas (PDF) ni extractos (CSV) que procesar."

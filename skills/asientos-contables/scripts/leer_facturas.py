@@ -1,6 +1,6 @@
 """Extrae los datos de facturas en PDF. Si una página no tiene texto, usa OCR (Tesseract).
 
-También lee `facturas_manual.csv`: la vía alternativa para las facturas que el motor no consigue leer.
+También lee `facturas_manual.csv` (o `.xlsx`): la vía alternativa para las facturas que el motor no consigue leer.
 """
 import csv
 import io
@@ -9,8 +9,10 @@ import shutil
 import subprocess
 import tempfile
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 
+import openpyxl
 import pdfplumber
 
 from comun import CERO, Aviso, fecha, importe, ignorable, norm, redondea, solo_alnum, zona
@@ -429,7 +431,7 @@ def leer_factura(ruta, tipo, mi_nif=None):
     filas, con_ocr = leer_filas(ruta)
     lineas = [_txt(f) for f in filas]
     celdas = [_celdas(f) for f in filas]
-    f = Factura(tipo, Path(ruta).name, sha256(ruta))
+    f = Factura(tipo, Path(ruta).name, sha256(Path(ruta)))
     todo = "\n".join(lineas)
 
     if len(_numeros_cabecera(lineas)) > 1:
@@ -561,10 +563,11 @@ def leer_carpeta(carpeta, tipo, avisos, mi_nif=None):
     return facturas
 
 
-# --- vía alternativa: facturas_manual.csv ---------------------------------------------------------
+# --- vía alternativa: facturas_manual.csv o .xlsx ---------------------------------------------------------
 
 COLUMNAS_MANUAL = ("tipo", "fichero", "numero", "fecha", "tercero", "nif", "concepto", "base", "tipo_iva", "cuota_iva",
                    "retencion_pct", "retencion", "recargo", "suplidos", "total", "moneda", "rectificativa", "confirmada", "notas")
+IMPORTES_MANUAL = ("base", "cuota_iva", "retencion", "recargo", "suplidos", "total")
 SI = {"si", "s", "1", "x", "true", "yes", "y", "ok"}
 
 
@@ -577,20 +580,107 @@ def _texto_csv(ruta):
     raise ValueError("codificación no reconocida")
 
 
-def leer_manual(ruta, avisos):
-    """Facturas pasadas a mano (por Claude o por el usuario). Solo se contabilizan las filas confirmadas."""
-    ruta = Path(ruta)
-    if not ruta.exists():
-        return []
+def ficheros_manual(datos):
+    """Los facturas_manual.* de la carpeta, también los que no se saben leer (.xls, .ods, copias «facturas_manual (1)»...)."""
+    return sorted((p for p in Path(datos).iterdir() if p.is_file() and not ignorable(p) and p.name.lower().startswith("facturas_manual")),
+                  key=lambda p: p.name.lower())
+
+
+def _filas_csv(ruta):
+    """[(documento, {columna: texto})] de un CSV."""
     lineas = [l for l in _texto_csv(ruta).splitlines() if l.strip() and not l.lstrip().startswith("#")]
     if not lineas:
         return []
     sep = max(";,\t", key=lineas[0].count)
-    filas = list(csv.DictReader(lineas, delimiter=sep))
+    return [(f"{ruta.name} fila {n}", {norm(k).replace(" ", "_"): (v or "").strip() for k, v in fila.items() if k})
+            for n, fila in enumerate(csv.DictReader(lineas, delimiter=sep), 2)]
+
+
+def _celda(celda, col):
+    """Texto de una celda de Excel, como si viniera del CSV. ValueError si Excel ha cambiado el dato y no se puede recuperar."""
+    v = celda.value
+    if v is None:
+        return ""
+    if isinstance(v, datetime):  # Excel convierte solo en fecha textos como «10-2026»
+        if col != "fecha":
+            raise ValueError(f"Excel ha convertido en fecha la columna «{col}»; escríbela con formato de texto")
+        return v.date().isoformat()
+    if isinstance(v, bool):
+        return "sí" if v else "no"
+    if isinstance(v, (int, float)):
+        if col in ("tipo_iva", "retencion_pct") and "%" in (celda.number_format or ""):
+            v = round(v * 100, 4)  # un 21 % de Excel se guarda como 0,21
+        if col in IMPORTES_MANUAL:
+            return str(importe(v))
+        return str(int(v)) if v == int(v) else str(v)
+    return str(v).strip()
+
+
+def _filas_xlsx(ruta, avisos):
+    """[(documento, {columna: texto})] de un Excel. La cabecera puede no estar en la primera fila."""
+    def cabecera(ws):
+        for n, fila in enumerate(ws.iter_rows(values_only=True), 1):
+            cols = [norm(c).replace(" ", "_") for c in fila]
+            if {"tipo", "numero", "confirmada"} <= set(cols):
+                return n, cols
+        return None
+
+    libro, formulas = (openpyxl.load_workbook(ruta, data_only=x) for x in (True, False))
+    hojas = [(ws, c) for ws in libro.worksheets if (c := cabecera(ws))]
+    if not hojas:
+        raise ValueError("no encuentro la fila de títulos (tipo, numero, confirmada...). Cada dato debe ir en su columna, como en plantillas/facturas_manual.csv")
+    if len(hojas) > 1:
+        avisos.append(Aviso("NO_LEIDO", ruta.name, f"Hay facturas en varias hojas: solo se lee «{hojas[0][0].title}». No se han leído: "
+                            + ", ".join(f"«{ws.title}»" for ws, _ in hojas[1:]) + ".", True))
+    ws, (n_cab, cols) = hojas[0]
+    filas = []
+    for n, celdas in enumerate(ws.iter_rows(min_row=n_cab + 1), n_cab + 1):
+        if str(next((c.value for c in celdas if c.value not in (None, "")), "#")).lstrip().startswith("#"):
+            continue  # fila vacía o comentario
+        d = {}
+        for col, c in zip(cols, celdas):
+            if not col:
+                continue
+            try:
+                if c.value is None and formulas[ws.title].cell(n, c.column).value is not None:
+                    raise ValueError(f"la columna «{col}» tiene una fórmula sin calcular; abre el Excel, guárdalo y relanza")
+                d[col] = _celda(c, col)
+            except ValueError as e:
+                d[col], d["_error"] = "", str(e)
+        filas.append((f"{ruta.name} fila {n}", d))
+    return filas
+
+
+def _filas_manual(datos, avisos):
+    """Filas del facturas_manual que se usa. De cualquier otro facturas_manual que quede sin leer se avisa."""
+    leidos = []
+    for ruta in ficheros_manual(datos):
+        lector = {"facturas_manual.csv": _filas_csv, "facturas_manual.xlsx": lambda r: _filas_xlsx(r, avisos)}.get(ruta.name.lower())
+        if lector is None:
+            avisos.append(Aviso("NO_LEIDO", ruta.name, "No se ha leído: el archivo debe llamarse facturas_manual.csv o facturas_manual.xlsx.", True))
+            continue
+        try:
+            filas = lector(ruta)
+        except Exception as e:  # dañado, con contraseña o sin cabecera: no detiene el lote
+            avisos.append(Aviso("NO_LEIDO", ruta.name, f"No se ha podido leer: {e}. Sus facturas no se contabilizan.", True))
+            continue
+        if filas:
+            leidos.append((ruta, filas))
+    if not leidos:
+        return []
+    # Con los dos rellenos manda el Excel: es lo que queda al abrir el CSV y guardarlo como .xlsx
+    ruta, filas = max(leidos, key=lambda x: x[0].suffix.lower() == ".xlsx")
+    for otra, _ in leidos:
+        if otra != ruta:
+            avisos.append(Aviso("NO_LEIDO", otra.name, f"Hay dos archivos de facturas manuales: se ha usado {ruta.name} y {otra.name} NO se ha leído. "
+                                "Deja solo el bueno y relanza.", True))
+    return filas
+
+
+def leer_manual(datos, avisos):
+    """Facturas pasadas a mano (por Claude o por el usuario) en facturas_manual.csv o .xlsx. Solo se contabilizan las filas confirmadas."""
     grupos, orden = {}, []
-    for n, fila in enumerate(filas, 2):
-        d = {norm(k).replace(" ", "_"): (v or "").strip() for k, v in fila.items() if k}
-        doc = f"{ruta.name} fila {n}"
+    for doc, d in _filas_manual(datos, avisos):
         if norm(d.get("confirmada")) not in SI:
             avisos.append(Aviso("MANUAL_SIN_CONFIRMAR", doc, f"Factura {d.get('numero', '')} de {d.get('tercero', '')} sin confirmar: no se contabiliza hasta que "
                                 "la columna «confirmada» diga «sí».", True))
@@ -614,6 +704,12 @@ def leer_manual(ruta, avisos):
 
 def _factura_manual(filas, doc):
     d = filas[0][1]
+    for _, x in filas:
+        if x.get("_error"):
+            raise ValueError(x["_error"])
+        for col in ("tipo_iva", "retencion_pct"):
+            if x.get(col) and 0 < importe(x[col].replace("%", "")) < 1:
+                raise ValueError(f"la columna «{col}» dice {x[col]}; escribe el porcentaje entero, por ejemplo 21")
     tipo = {"gasto": "gasto", "g": "gasto", "compra": "gasto", "ingreso": "ingreso", "i": "ingreso", "venta": "ingreso"}.get(norm(d.get("tipo")))
     if tipo is None:
         raise ValueError("la columna «tipo» debe ser gasto o ingreso")

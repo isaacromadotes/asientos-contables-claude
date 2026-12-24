@@ -78,7 +78,7 @@ La última línea debe ser: `11 asientos · 1 avisos críticos · ejemplos\empre
 4. Abre Claude Code en esa carpeta y pide: *«Genera los asientos contables de octubre»*. También puedes ejecutar `main.py` tú mismo, como arriba.
 5. Revisa los avisos críticos del log uno a uno. Lo que sale en rojo en el diario requiere revisión.
 
-Ficheros opcionales: `facturas_manual.csv` (facturas que el motor no lee), `cuentas_bancos.csv` (si tienes dos cuentas del mismo banco) y `tipos_cambio.csv` (si hay facturas en divisa). Hay un modelo de cada uno en `plantillas/`. Más detalle en [docs/primer-uso.md](docs/primer-uso.md).
+Ficheros opcionales: `facturas_manual.csv` o `.xlsx` (facturas que el motor no lee), `cuentas_bancos.csv` (si tienes dos cuentas del mismo banco) y `tipos_cambio.csv` (si hay facturas en divisa). Hay un modelo de cada uno en `plantillas/`. Más detalle en [docs/primer-uso.md](docs/primer-uso.md).
 
 ## Mods (opcionales)
 

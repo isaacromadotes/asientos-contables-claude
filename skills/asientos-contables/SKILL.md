@@ -54,7 +54,7 @@ En Windows, `python` y barras invertidas; en Mac y Linux, `python3`.
 `CARPETA_DATOS` contiene los 3 Excel base y las carpetas `gastos/`, `ingresos/` y `extractos/`. Además, opcionalmente:
 
 - `empresa.json` con `{"nif": "..."}`: el NIF de la empresa del usuario. Permite saber quién es el proveedor o el cliente en facturas sin «Emisor/Receptor». Sin él, esos diseños no se leen (también vale `--nif`).
-- `facturas_manual.csv`: vía alternativa (ver abajo).
+- `facturas_manual.csv` (o `facturas_manual.xlsx`): vía alternativa (ver abajo).
 - `cuentas_bancos.csv` (`patron;cuenta`): para elegir la cuenta 572 por IBAN o por nombre cuando hay dos cuentas del mismo banco.
 - `tipos_cambio.csv` (`Fecha;Moneda;Unidades por euro`, tipos oficiales del BCE) si hay facturas en divisa. Sin el tipo de esa fecha, la factura no se contabiliza.
 
@@ -81,6 +81,8 @@ Si una factura sale como `NO_PROCESADA` o `NO_LEIDO` y **tú la puedes leer**, n
 1. Abre el PDF y rellena una fila en `facturas_manual.csv` (modelo en `plantillas/facturas_manual.csv`): tipo, fichero, número, fecha, tercero, NIF, concepto, base, tipo y cuota de IVA, retención, recargo, total, etc. Una fila por tipo de IVA.
 2. Enseña al usuario lo que has escrito, junto a los datos del documento, y pídele que lo confirme.
 3. Solo cuando confirme, escribe `sí` en la columna `confirmada` y relanza. El motor contabiliza únicamente las filas confirmadas, con las mismas reglas y avisos que las facturas en PDF.
+
+Si el usuario lo abre en Excel y lo guarda como `facturas_manual.xlsx`, también se lee. Deja solo uno: con los dos rellenos se usa el Excel y sale un aviso crítico.
 
 ### Validar contra un dataset de prueba (opcional)
 
