@@ -26,7 +26,7 @@ Formatos de extracto admitidos: columna `Importe`, o columnas `Cargo` y `Abono` 
 
 ## Si una factura no se lee
 
-El aviso `NO_PROCESADA` indica el motivo. Si el PDF es legible para una persona, pide a Claude que rellene `facturas_manual.csv` (modelo en `plantillas/`), **comprueba cada fila contra el original** y escribe «sí» en la columna `confirmada`. Solo las filas confirmadas se contabilizan.
+El aviso `NO_PROCESADA` indica el motivo. Si el PDF es legible para una persona, pide a Claude que rellene `facturas_manual.csv` (modelo en `plantillas/`), **comprueba cada fila contra el original** y escribe «sí» en la columna `confirmada`. Solo las filas confirmadas se contabilizan. Puedes guardarlo como CSV o como Excel (`facturas_manual.xlsx`), pero deja solo uno de los dos.
 
 Un PDF con varias facturas no se contabiliza (`VARIAS_FACTURAS`): sepáralas en un PDF por factura.
 

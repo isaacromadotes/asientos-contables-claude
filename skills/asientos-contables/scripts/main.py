@@ -35,6 +35,13 @@ def recorta_al_cierre(facturas, movs, cierre, avisos):
     return [f for f in facturas if f.fecha <= cierre], [m for m in movs if m.fecha <= cierre]
 
 
+def avisa_solo_csv(datos, avisos):
+    """cuentas_bancos y tipos_cambio solo se leen en CSV: si están en otro formato (guardados desde Excel), se dice."""
+    for p in sorted(datos.iterdir()):
+        if p.is_file() and p.stem.lower() in ("cuentas_bancos", "tipos_cambio") and p.suffix.lower() != ".csv":
+            avisos.append(Aviso("NO_LEIDO", p.name, f"No se ha leído: guárdalo como CSV con el nombre {p.stem.lower()}.csv.", True))
+
+
 def procesar(datos, salida, cierre=None, nif=None):
     datos = localizar(datos)
     conteo = validar(datos)
@@ -44,7 +51,8 @@ def procesar(datos, salida, cierre=None, nif=None):
     avisos = []
     plan = Plan(datos / "plan_cuentas.xlsx")
     facturas = [f for t in ("gasto", "ingreso") for f in leer_facturas.leer_carpeta(datos / f"{t}s", t, avisos, mi_nif)]
-    facturas += leer_facturas.leer_manual(datos / "facturas_manual.csv", avisos)
+    facturas += leer_facturas.leer_manual(datos, avisos)
+    avisa_solo_csv(datos, avisos)
     movs = leer_extractos.leer_carpeta(datos / "extractos", plan, avisos, leer_extractos.leer_config(datos / "cuentas_bancos.csv", plan, avisos))
     if not facturas and not movs:
         motivos = [f"- {a.doc}: {a.texto}" for a in avisos if a.tipo in NO_LEIDOS]

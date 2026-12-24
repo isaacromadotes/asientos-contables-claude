@@ -7,8 +7,9 @@ from comun import Aviso, solo_alnum
 
 
 def sha256(datos):
-    if isinstance(datos, (str, Path)) and Path(datos).is_file():
-        datos = Path(datos).read_bytes()
+    """Hash de un fichero (Path) o de un texto. Un texto nunca se trata como ruta: si es largo, el sistema da error."""
+    if isinstance(datos, Path):
+        datos = datos.read_bytes()
     elif isinstance(datos, str):
         datos = datos.encode("utf-8")
     return hashlib.sha256(datos).hexdigest()
